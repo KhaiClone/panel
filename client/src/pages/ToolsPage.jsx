@@ -3,14 +3,16 @@
 //  tool on /tools, with a search over names, descriptions and keywords, and the
 //  tool itself on /tools/<id>.
 // ─────────────────────────────────────────────────────────────────────────────
-import { Suspense } from "react";
-import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
+import { Suspense, useRef } from "react";
+import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { EmptyState, Icon, PageHeader, SearchInput } from "../components/ui";
 import { TOOLS, searchTools, toolById } from "./tools/registry";
 
 function ToolCard({ to, icon, title, description, parent }) {
+    const location = useLocation();
     return (
-        <Link to={to} className="card card-hover"
+        // The list as it is (search included), for the tool's back button.
+        <Link to={to} state={{ toolsList: location.pathname + location.search }} className="card card-hover"
             style={{ display: "flex", gap: 12, alignItems: "flex-start", textDecoration: "none", color: "inherit", padding: 16 }}>
             <span style={{
                 width: 32, height: 32, borderRadius: 8, flexShrink: 0, display: "flex", alignItems: "center",
@@ -31,8 +33,15 @@ function ToolCard({ to, icon, title, description, parent }) {
 
 function ToolView({ tool }) {
     const Tool = tool.component;
+    const location = useLocation();
+    // Taken once: a tool that rewrites its own URL (Encode / Decode's ?c=) drops
+    // the navigation state, and the button must still find the list.
+    const back = useRef(location.state?.toolsList || "/tools");
     return (
         <div className="page fade-in">
+            <Link to={back.current} className="btn-ghost btn-sm" style={{ textDecoration: "none", width: "fit-content", marginBottom: 12 }}>
+                <Icon name="arrowLeft" size={13} /> All tools
+            </Link>
             <PageHeader title={tool.title} description={tool.description} />
             <Suspense fallback={<p style={{ fontSize: 13, color: "var(--text-muted)" }}>Loading…</p>}>
                 <Tool />
@@ -51,7 +60,7 @@ export default function ToolsPage() {
     if (toolId) {
         const tool = toolById(toolId);
         // A tool that was removed (or a mistyped link) lands on the list.
-        return tool ? <ToolView tool={tool} /> : <Navigate to="/tools" replace />;
+        return tool ? <ToolView key={tool.id} tool={tool} /> : <Navigate to="/tools" replace />;
     }
 
     const results = searchTools(query);
