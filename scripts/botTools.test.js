@@ -33,6 +33,9 @@ stub("services/discordBus", {
     },
 });
 
+// The video downloader is not part of these checks (scripts/videoDownloader.test.js).
+stub("services/videoDownloader", {});
+
 // A fake token for bot 123456789012345678 — never a real-looking literal in the repo.
 const BOT_ID = "123456789012345678";
 const b64 = (s) => Buffer.from(s).toString("base64").replace(/=+$/, "");
@@ -93,7 +96,7 @@ for (const k of ["log", "info", "warn", "error"]) {
 }
 
 const tools = require("../server/services/botTools");
-const router = require("../server/routes/tools");
+const router = require("../server/routes/tools").panel;
 
 let failures = 0;
 const test = async (name, fn) => {

@@ -23,7 +23,7 @@ router.get("/features", (req, res) => {
     res.json({
         features: proxyStore.KNOWN_USES.map((key) => ({
             key,
-            label: key === "quest" ? "Auto Quest" : key === "badge" ? "Auto Badge" : key,
+            label: { quest: "Auto Quest", badge: "Auto Badge", download: "Video downloads" }[key] || key,
         })),
         defaultUses: proxyStore.DEFAULT_USES,
     });

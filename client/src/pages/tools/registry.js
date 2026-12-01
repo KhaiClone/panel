@@ -10,6 +10,10 @@
 //      title: "Word count",           // card + header (English, rule 29)
 //      description: "One line on what it does.",
 //      icon: "fileText",              // a name from components/ui/Icon.jsx
+//      keywords: ["count", "dem tu"], // found by the Tools search, never shown —
+//                                     // Vietnamese without accents is fine here
+//      variants: [{ id, title, description, keywords, to }], // optional: parts of
+//                                     // the tool the search lists on their own
 //      component: lazy(() => import("./WordCount")),
 //    }
 //  A tool that needs the server gets its own router (/api/tools/<id>) mounted
@@ -21,6 +25,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { lazy } from "react";
+import { CODECS } from "./codecs";
 
 export const TOOLS = [
     {
@@ -28,6 +33,7 @@ export const TOOLS = [
         title: "Bot token check",
         description: "Is a Discord bot token still alive, whose bot is it, its intents and servers.",
         icon: "shieldCheck",
+        keywords: ["discord", "token", "bot", "intents", "kiem tra token", "check token"],
         component: lazy(() => import("./BotTokenCheck")),
     },
     {
@@ -35,8 +41,52 @@ export const TOOLS = [
         title: "Bot invite link",
         description: "Build a link that adds a bot to a server, from its ID, with the permissions you tick.",
         icon: "plug",
+        keywords: ["discord", "invite", "oauth2", "permissions", "permission calculator", "link moi", "moi bot", "quyen"],
         component: lazy(() => import("./BotInvite")),
+    },
+    {
+        id: "video",
+        title: "Video downloader",
+        description: "YouTube, TikTok, Facebook and more: video, audio, thumbnail or subtitles, in the quality and file type you pick.",
+        icon: "download",
+        keywords: ["youtube", "tiktok", "facebook", "download", "mp3", "mp4", "audio", "music", "subtitles", "yt-dlp", "tai video", "tai nhac", "tai phu de"],
+        component: lazy(() => import("./VideoDownloader")),
+    },
+    {
+        id: "codec",
+        title: "Encode / Decode",
+        description: "Base64, Base32, hex, binary, ASCII codes, Morse, URL, HTML entities, escapes, ROT13, JWT and number bases.",
+        icon: "lock",
+        keywords: ["encode", "decode", "convert", "converter", "cipher", "ma hoa", "giai ma", "chuyen doi"],
+        variants: CODECS.map((c) => ({ id: c.id, title: c.name, description: c.description, keywords: c.keywords, to: `/tools/codec?c=${c.id}` })),
+        component: lazy(() => import("./CodecTool")),
     },
 ];
 
 export const toolById = (id) => TOOLS.find((t) => t.id === id) || null;
+
+/** "Mã hoá" → "ma hoa": what the search compares. */
+export const searchText = (s) =>
+    String(s ?? "")
+        .normalize("NFD")
+        .replace(/[̀-ͯ]/g, "")
+        .replace(/đ/g, "d")
+        .replace(/Đ/g, "D")
+        .toLowerCase();
+
+const matches = (item, words) => {
+    const hay = searchText([item.title, item.description, ...(item.keywords || [])].join(" "));
+    return words.every((w) => hay.includes(w));
+};
+
+/**
+ * What the Tools search shows for `query`: whole tools, then the parts of a
+ * tool (an Encode / Decode codec…) that match, each as { tool, variant? }.
+ */
+export const searchTools = (query) => {
+    const words = searchText(query).split(/\s+/).filter(Boolean);
+    if (!words.length) return TOOLS.map((tool) => ({ tool }));
+    const tools = TOOLS.filter((t) => matches(t, words)).map((tool) => ({ tool }));
+    const variants = TOOLS.flatMap((tool) => (tool.variants || []).filter((v) => matches(v, words)).map((variant) => ({ tool, variant })));
+    return [...tools, ...variants];
+};

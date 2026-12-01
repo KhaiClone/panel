@@ -194,8 +194,10 @@ app.use("/api/owner-access", authMiddleware, require("./routes/ownerAccess"));
 // Discord — the list on Panel Settings → Security is owner only.
 app.use("/api/cli-access/login", require("./routes/cliAccess").login);
 app.use("/api/cli-access", authMiddleware, require("./routes/cliAccess").panel);
-// Tools page: small features (bot token check, invite links…), owner only.
-app.use("/api/tools", authMiddleware, require("./routes/tools"));
+// Tools page: small features (bot token check, invite links, video downloads…), owner
+// only — except a finished download, fetched with its ticket (a plain link has no login).
+app.use("/api/tools/video/file", require("./routes/tools").videoFile);
+app.use("/api/tools", authMiddleware, require("./routes/tools").panel);
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Serve React Build in Production
@@ -260,6 +262,8 @@ const startBackgroundServices = () => {
     require("./services/staffService").start();
     // Owner sign-in by device: expires waiting approvals, forgets devices unused for 30 days.
     require("./services/ownerAccess").start();
+    // Tools → Video downloader: finished files are deleted after an hour (and leftovers at boot).
+    require("./services/videoDownloader").start();
     // CLI access keys: expires waiting requests and keys whose time ran out.
     require("./services/cliAccess").start();
     // Messages: the server map (channels, roles) from ArnTo-assistant, once a day.

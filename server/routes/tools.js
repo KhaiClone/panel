@@ -1,13 +1,26 @@
 const express = require("express");
 const botTools = require("../services/botTools");
+const video = require("../services/videoDownloader");
 
-// The Tools page's small features (client/src/pages/tools), owner only (authMiddleware):
+// The Tools page's small features (client/src/pages/tools), two routers:
 //
-//   POST /bot-token/check        { token } → is it alive, whose bot, its servers
-//                                (body, never the URL: tokens stay out of every log)
-//   GET  /bot-invite/app/:id     the application behind a client ID, for an invite link
+//   /api/tools                     owner only (authMiddleware)
+//     POST   /bot-token/check        { token } → is it alive, whose bot, its servers
+//                                    (body, never the URL: tokens stay out of every log)
+//     GET    /bot-invite/app/:id     the application behind a client ID, for an invite link
+//     GET    /video/status           yt-dlp / ffmpeg on this machine, downloads running
+//     POST   /video/update           look for a newer yt-dlp now
+//     POST   /video/probe            { url, useProxy } → title, formats, subtitles…
+//     GET    /video/jobs             the downloads, newest first
+//     POST   /video/jobs             { url, title, site, useProxy, kind, … } → a new download
+//     GET    /video/jobs/:id
+//     DELETE /video/jobs/:id         cancel it, or forget it and delete its file
+//
+//   /api/tools/video/file          no login: a plain link cannot send Authorization
+//     GET    /:id?t=<ticket>         the finished file; the ticket comes only from the
+//                                    owner-only job routes and opens that one file
 
-const router = express.Router();
+const panel = express.Router();
 
 const handle = (fn) => async (req, res, next) => {
     try {
@@ -18,13 +31,43 @@ const handle = (fn) => async (req, res, next) => {
     }
 };
 
-router.post(
+panel.post(
     "/bot-token/check",
     handle((req) => botTools.checkToken(req.body?.token)),
 );
-router.get(
+panel.get(
     "/bot-invite/app/:id",
     handle((req) => botTools.lookupApp(req.params.id)),
 );
 
-module.exports = router;
+panel.get("/video/status", handle(() => video.tools()));
+panel.post("/video/update", handle(() => video.updateNow()));
+panel.post(
+    "/video/probe",
+    handle((req) => video.probe(req.body?.url, { useProxy: !!req.body?.useProxy })),
+);
+panel.get("/video/jobs", handle(() => video.list()));
+panel.post(
+    "/video/jobs",
+    handle((req) => video.create(req.body || {})),
+);
+panel.get(
+    "/video/jobs/:id",
+    handle((req) => video.get(req.params.id)),
+);
+panel.delete(
+    "/video/jobs/:id",
+    handle((req) => video.remove(req.params.id)),
+);
+
+const videoFile = express.Router();
+videoFile.get("/:id", (req, res, next) => {
+    const file = video.fileFor(req.params.id, req.query.t);
+    if (!file) return res.status(404).json({ error: "This download is gone (files are deleted after an hour)" });
+    res.set("Cache-Control", "no-store");
+    res.download(file.path, file.name, (err) => {
+        if (err && !res.headersSent) next(err);
+    });
+});
+
+module.exports = { panel, videoFile };

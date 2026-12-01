@@ -370,6 +370,17 @@ thích — re-take là "hợp thức hoá" trạng thái hiện tại.
   project khách đang chạy (cả website/service, cả project vĩnh viễn), tự gỡ khi hết hạn/xoá/tắt Customer. Chủ gỡ tay
   (trên Discord hay nút trên panel) = **không bao giờ cấp lại**, kể cả khi mua mới, tới khi bấm Allow again. Người được
   cấp tay mà không phải khách thì không đụng. Phần Discord do bot ArnTo-Shop làm qua bus `role.members` / `role.set`.
+- **Tools** (2026-12-01): tính năng nhỏ lẻ nằm trong **Extras → Tools** (`/tools`), mỗi tool một dòng trong
+  `client/src/pages/tools/registry.js` — không thêm trang/mục sidebar riêng. Owner only (chưa có staff key).
+  Trang có ô tìm kiếm theo tên/mô tả/`keywords` (từ khoá không hiển thị, được viết tiếng Việt không dấu); phần
+  con của một tool (vd từng codec của Encode / Decode) khai báo trong `variants` để tìm ra riêng.
+- **Video downloader** (2026-12-01): yt-dlp + ffmpeg chạy **trên máy đang chạy panel** (ngoại lệ có chủ đích của
+  luật 21 — không qua agent); panel tự tải bản chính thức từ GitHub (yt-dlp/yt-dlp, yt-dlp/FFmpeg-Builds), **kiểm
+  sha256**, giữ ở `data/tools/` (không backup, không theo move); yt-dlp kiểm bản mới tối đa 1 lần/ngày khi có người
+  dùng. Panel move đi → panel cũ bị fence **xoá sạch `data/tools`** ở máy cũ (người dùng chốt). Site chặn IP panel
+  (bot check YouTube, 429, geo) → thử lại qua **Proxy Pool feature `download`** (lease cả lượt tải, không bao giờ
+  node của chính panel); URL proxy chỉ đi qua file config 0600, không lên command line. File xong giữ 1 giờ, tải
+  về bằng vé trong URL (chỉ route owner trả ra).
 - **WireGuard overlay:** để nguyên như hiện tại.
 
 ## 7. Kết thúc một task

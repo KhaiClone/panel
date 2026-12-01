@@ -48,6 +48,13 @@ const DEFAULTS = {
         useCustomProxies: true,
         priority: "custom",
     },
+    // Tools → Video downloader, only after a site refused the panel's own IP
+    // (YouTube's "not a bot" check). A lease lasts one download.
+    download: {
+        useNodes: true,
+        useCustomProxies: true,
+        priority: "custom",
+    },
 };
 
 // ── Settings ─────────────────────────────────────────────────────────────────────
@@ -140,6 +147,7 @@ function _nodeEntry(node) {
         endpoint: `${node.host}:${node.port}`,
         rotating: false,
         build: () => new HttpsProxyAgent(_nodeProxyUrl(node)),
+        url: () => _nodeProxyUrl(node),
     };
 }
 
@@ -151,6 +159,7 @@ function _proxyEntry(rec) {
         endpoint: proxyStore.displayUrl(rec),
         rotating: rec.type === "rotating",
         build: () => proxyStore.buildAgent(rec),
+        url: () => proxyStore.proxyUrl(rec),
     };
 }
 
@@ -233,7 +242,7 @@ function _drop(id) {
 proxyStore.setBusyProbe(isBusy);
 
 /** A no-op handle, so callers never have to null-check before releasing. */
-const NO_PROXY = { agent: null, source: null, release: () => {} };
+const NO_PROXY = { agent: null, source: null, proxyUrl: () => null, release: () => {} };
 
 /**
  * Lease an egress route for `key` (sticky). Release the handle when the run ends:
@@ -283,6 +292,9 @@ async function acquire(key, { feature = "quest", exclude = [] } = {}) {
     return {
         agent,
         source: { kind: entry.kind, id: entry.id, label: entry.label },
+        // The route as a URL WITH its credentials, for a tool that is not axios
+        // (yt-dlp). Keep it out of logs, API responses and command lines.
+        proxyUrl: () => entry.url(),
         release: ({ failed = false } = {}) => {
             if (released) return;
             released = true;

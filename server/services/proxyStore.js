@@ -33,7 +33,8 @@ const PROTOCOLS = ["http", "https", "socks4", "socks5"];
 // Tính năng mà một proxy được phép phục vụ. `uses` của proxy bị lọc theo danh
 // sách này, và usable(feature) lọc lần nữa — nên thiếu tên ở đây là feature đó
 // KHÔNG BAO GIỜ nhận được proxy mua, dù proxyPool có bật useCustomProxies.
-const KNOWN_USES = ["quest", "badge"];
+// "download" = Tools → Video downloader, chỉ dùng khi site chặn IP của panel.
+const KNOWN_USES = ["quest", "badge", "download"];
 
 // Proxy tạo trước khi có Auto Badge chỉ có uses: ["quest"]. Mặc định cho chúng
 // dùng luôn cả badge thì tiện, nhưng đó là quyết định của bạn chứ không phải của

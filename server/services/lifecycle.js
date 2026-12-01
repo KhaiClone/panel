@@ -16,6 +16,12 @@
 
 let state = "starting";
 let info = null;
+// Run once when this process is fenced: things that belong to whichever
+// machine runs the panel, and must not stay behind on the old one.
+const fenceHooks = [];
+
+/** fn() runs when a newer panel takes over (a move, or a stale start). Sync, best effort. */
+const onFence = (fn) => fenceHooks.push(fn);
 
 const get = () => ({ state, info });
 const isActive = () => state === "active";
@@ -92,6 +98,13 @@ const fence = (details) => {
     if (wasActive) suspendWork().catch(() => {});
     // …and leaves the Discord bus to the panel that replaced it.
     require("./discordBus").stop().catch(() => {});
+    for (const fn of fenceHooks) {
+        try {
+            fn(details);
+        } catch (err) {
+            console.error(`[Panel] fence cleanup failed: ${err.message}`);
+        }
+    }
 };
 
-module.exports = { get, isActive, guard, activate, enterMaintenance, exitMaintenance, fence };
+module.exports = { get, isActive, guard, activate, enterMaintenance, exitMaintenance, fence, onFence };
