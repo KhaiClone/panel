@@ -35,6 +35,7 @@ import PricingPage from "./pages/PricingPage";
 import BadgesPage from "./pages/BadgesPage";
 import LavalinkPage from "./pages/LavalinkPage";
 import QuestAccountDetail from "./pages/QuestAccountDetail";
+import ToolsPage from "./pages/ToolsPage";
 import Layout from "./components/Layout";
 
 function Spinner() {
@@ -130,6 +131,9 @@ export default function App() {
                             <Route path="badges"        element={<BadgesPage />} />
                             <Route path="lavalink"      element={<LavalinkPage />} />
                             <Route path="quests/:accountId" element={<QuestAccountDetail />} />
+                            {/* Small features: a card each on /tools (pages/tools/registry.js). */}
+                            <Route path="tools"         element={<ToolsPage />} />
+                            <Route path="tools/:toolId" element={<ToolsPage />} />
                             {/* Legacy redirects — /overview and /admin/users are gone
                                 along with the old multi-user panel (staff are Panel
                                 Settings → Staff now). */}

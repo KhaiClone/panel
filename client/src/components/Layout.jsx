@@ -3,6 +3,7 @@ import { Outlet, NavLink, Link, useNavigate, useLocation } from "react-router-do
 import { useAuth, usePageAccess } from "../context/AuthContext";
 import { useData } from "../context/DataContext";
 import { pageForPath } from "../context/access";
+import { toolById } from "../pages/tools/registry";
 import Icon from "./ui/Icon";
 
 // ── Icons ── (the shared set in components/ui/Icon.jsx)
@@ -34,6 +35,7 @@ const I = {
     lavalink:   <Icon name="lavalink" />,
     bell:       <Icon name="bell" />,
     terminal:   <Icon name="terminal" />,
+    tools:      <Icon name="wrench" />,
     logout:     <Icon name="logout" size={15} />,
     chevronL:   <Icon name="chevronLeft" />,
     menu:       <Icon name="menu" size={22} />,
@@ -96,6 +98,15 @@ const NAV_SECTIONS = [
             { to: "/proxies", label: "Proxy Pool", icon: I.proxyPool },
         ],
     },
+    {
+        // Small features live behind this one entry (pages/tools/registry.js),
+        // so adding one never grows the sidebar. Owner only for now.
+        id: "extras",
+        label: "Extras",
+        items: [
+            { to: "/tools", label: "Tools", icon: I.tools },
+        ],
+    },
 ];
 
 // Pinned under the sections, above the account.
@@ -107,13 +118,15 @@ const NAV_PAGES = Object.fromEntries([
     [SETTINGS_ITEM.to, { section: null, title: SETTINGS_ITEM.label }],
 ]);
 
-// Detail pages, shown under the list they open from.
+// Detail pages, shown under the list they open from. `title` may be a function
+// of the path, for pages named after what they show.
 const DETAIL_PAGES = [
     { prefix: "/bots/",   parent: "/bots",    title: "Bot Detail" },
     { prefix: "/sites/",  parent: "/sites",   title: "Site Detail" },
     { prefix: "/nodes/",  parent: "/systems", title: "Server Detail" },
     { prefix: "/quests/", parent: "/quests",  title: "Quest Account" },
     { prefix: "/transcripts/", parent: "/transcripts", title: "Transcript" },
+    { prefix: "/tools/",  parent: "/tools",   title: (pathname) => toolById(pathname.split("/")[2])?.title || "Tool" },
 ];
 
 const NOTIF_TYPE_COLOR = {
@@ -128,7 +141,8 @@ function getPageHeading(pathname) {
     const detail = DETAIL_PAGES.find((d) => pathname.startsWith(d.prefix));
     if (detail) {
         const parent = NAV_PAGES[detail.parent];
-        return { section: parent.section, parent: { to: detail.parent, title: parent.title }, title: detail.title };
+        const title = typeof detail.title === "function" ? detail.title(pathname) : detail.title;
+        return { section: parent.section, parent: { to: detail.parent, title: parent.title }, title };
     }
     // /panel-manage/<tab> and anything else nested under a nav entry.
     const base = Object.keys(NAV_PAGES).find((to) => pathname.startsWith(`${to}/`));

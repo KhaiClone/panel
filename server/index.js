@@ -194,6 +194,8 @@ app.use("/api/owner-access", authMiddleware, require("./routes/ownerAccess"));
 // Discord — the list on Panel Settings → Security is owner only.
 app.use("/api/cli-access/login", require("./routes/cliAccess").login);
 app.use("/api/cli-access", authMiddleware, require("./routes/cliAccess").panel);
+// Tools page: small features (bot token check, invite links…), owner only.
+app.use("/api/tools", authMiddleware, require("./routes/tools"));
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Serve React Build in Production
