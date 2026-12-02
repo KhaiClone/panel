@@ -16,6 +16,12 @@ import nameplatePng from "../../assets/decor/nameplate.png";
 //  CDN sends no CORS header and a canvas holding a cross-origin picture cannot
 //  be saved. Still pictures only: a profile effect is Discord's own still
 //  (staticURL), a nameplate its static.png, an animated decoration its first frame.
+//
+//  Upcoming decor (Decors → Upcoming, components/decor/DecorUpcoming.jsx) is
+//  drawn the same way with three more things on an entry: `discord` = the price
+//  is Discord's own (no "From", formatted the way Discord shows VND), `nitro` =
+//  a second line with the Nitro price, `opensOn`/`open` = the opening date in
+//  the picture's top-right corner.
 // ─────────────────────────────────────────────────────────────────────────────
 
 const PAD = 24;
@@ -28,7 +34,8 @@ const BANNER_GAP = 18;
 const INFO_PAD_X = 16;
 const NAME_LINE = 13 * 1.4;
 const PRICE_LINE = 22.4;
-const infoHeight = (lines) => 1 + 14 + lines * NAME_LINE + 8 + PRICE_LINE + 16;
+const NITRO_LINE = 20; // the Nitro price under the price, when a card has one
+const infoHeight = (lines, nitro) => 1 + 14 + lines * NAME_LINE + 8 + PRICE_LINE + (nitro ? NITRO_LINE : 0) + 16;
 
 const C = {
     bg: "#09090f",
@@ -37,6 +44,7 @@ const C = {
     text: "#e4e4f0",
     muted: "#7070a0",
     price: "#9d5cf6",
+    nitro: "#ff73fa", // Discord's Nitro pink
     preview: "#1e1f22",
     glow: "rgba(124, 58, 237, 0.18)",
 };
@@ -55,10 +63,35 @@ const font = (weight, size, style = "") => `${style} ${weight} ${size}px Inter, 
  * copies, so it can speak Vietnamese with the site's "59.000đ" — the panel's
  * own screens stay English (rule 29); this is content, like a composed message.
  */
+// Discord's own price, the way Discord's client shows VND in that language: "79.000 ₫" / "₫79,000".
+const VND_VI = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });
+const VND_EN = new Intl.NumberFormat("en-US", { style: "currency", currency: "VND" });
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const dayMonth = (day) => `${Number(day.slice(8, 10))}/${Number(day.slice(5, 7))}`; // "2026-12-03" → "3/12"
+const monthDay = (day) => `${MONTHS[Number(day.slice(5, 7)) - 1]} ${Number(day.slice(8, 10))}`; // → "Dec 3"
+
 export const PICTURE_TEXT = {
-    vi: { from: "Từ", off: "Ngừng bán", other: "Khác", money: (n) => `${Math.round(n).toLocaleString("en-US").replace(/,/g, ".")}đ` },
-    en: { from: "From", off: "Not for sale", other: "Other", money },
+    vi: {
+        from: "Từ", off: "Ngừng bán", other: "Khác", money: (n) => `${Math.round(n).toLocaleString("en-US").replace(/,/g, ".")}đ`,
+        discordMoney: (n) => VND_VI.format(n), nitro: "Nitro",
+        opens: (d) => `Mở ${dayMonth(d)}`, opened: (d) => `Đã mở ${dayMonth(d)}`, openNow: "Đã mở", noDate: "Chưa rõ ngày",
+    },
+    en: {
+        from: "From", off: "Not for sale", other: "Other", money,
+        discordMoney: (n) => VND_EN.format(n), nitro: "Nitro",
+        opens: (d) => `Opens ${monthDay(d)}`, opened: (d) => `Opened ${monthDay(d)}`, openNow: "Open now", noDate: "Date TBA",
+    },
 };
+
+/** Today in Vietnam, "YYYY-MM-DD" — the opening dates are Vietnam dates. */
+const vnToday = () => new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+/** The corner label of an upcoming card; null for every other card. */
+function opensLabel(entry, text) {
+    if (!("opensOn" in entry)) return null;
+    if (!entry.opensOn) return entry.open ? text.openNow : text.noDate;
+    return entry.open || entry.opensOn <= vnToday() ? text.opened(entry.opensOn) : text.opens(entry.opensOn);
+}
 
 // Browsers refuse canvases past ~32k px a side or ~268M px (Chrome); stay well under.
 const MAX_SIDE = 32_000;
@@ -447,8 +480,25 @@ function drawBadge(ctx, type, x, y) {
     if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
 }
 
+/** The opening date: drawBadge's shape, right-aligned, on a dark chip that reads over any artwork. */
+function drawCornerBadge(ctx, label, right, y) {
+    ctx.font = font(600, 11);
+    if ("letterSpacing" in ctx) ctx.letterSpacing = "0.2px";
+    const w = ctx.measureText(label).width + 18;
+    roundRect(ctx, right - w, y, w, 22.5, 6);
+    ctx.fillStyle = "rgba(9, 9, 15, 0.78)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = C.text;
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText(label, right - w + 9, y + 15.3);
+    if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
+}
+
 function drawCard(ctx, entry, pics, x, y, h, lines, text) {
-    const { decor, on, from } = entry;
+    const { decor, on, from, nitro, discord } = entry;
     const inner = CARD - 2;
     ctx.save();
     roundRect(ctx, x, y, CARD, h, RADIUS);
@@ -472,6 +522,8 @@ function drawCard(ctx, entry, pics, x, y, h, lines, text) {
     ctx.restore();
 
     drawBadge(ctx, decor.type, x + 10, y + 10);
+    const when = opensLabel(entry, text);
+    if (when) drawCornerBadge(ctx, when, x + CARD - 10, y + 10);
 
     // .card-info
     const iy = my + inner;
@@ -493,13 +545,24 @@ function drawCard(ctx, entry, pics, x, y, h, lines, text) {
         ctx.fillStyle = C.muted;
         ctx.fillText(text.off, x + INFO_PAD_X, base);
     } else if (from) {
+        // Discord's own price stands alone; the shop's lowest price reads "From …".
+        const label = discord ? "" : text.from;
         ctx.font = font(500, 11);
         ctx.fillStyle = C.muted;
-        ctx.fillText(text.from, x + INFO_PAD_X, base);
-        const lw = ctx.measureText(text.from).width;
+        if (label) ctx.fillText(label, x + INFO_PAD_X, base);
+        const lw = label ? ctx.measureText(label).width + 5 : 0;
         ctx.font = font(700, 14);
         ctx.fillStyle = C.price;
-        ctx.fillText(text.money(from), x + INFO_PAD_X + lw + 5, base);
+        ctx.fillText((discord ? text.discordMoney : text.money)(from), x + INFO_PAD_X + lw, base);
+        if (nitro) {
+            ctx.font = font(500, 11);
+            ctx.fillStyle = C.muted;
+            ctx.fillText(text.nitro, x + INFO_PAD_X, base + NITRO_LINE);
+            const nw = ctx.measureText(text.nitro).width;
+            ctx.font = font(700, 13);
+            ctx.fillStyle = C.nitro;
+            ctx.fillText((discord ? text.discordMoney : text.money)(nitro), x + INFO_PAD_X + nw + 5, base + NITRO_LINE);
+        }
     }
     ctx.restore();
 
@@ -582,7 +645,8 @@ export async function renderTheme({ entries, header, columns, rowsPerImage, scal
     if (isStale()) return null;
 
     // 2. Fonts (Vietnamese letters come in their own Inter subset).
-    const sample = entries.map((e) => e.decor.name).join(" ") + title + Object.values(text).filter((v) => typeof v === "string").join("");
+    // "₫" lives in the Vietnamese subset, which an English picture would not load otherwise.
+    const sample = entries.map((e) => e.decor.name).join(" ") + title + Object.values(text).filter((v) => typeof v === "string").join("") + "₫";
     await Promise.all(
         [font(500, 11), font(600, 11), font(600, 13), font(700, 14), font(700, 17), font(500, 12), font(400, 12, "italic")].map((f) =>
             document.fonts?.load(f, sample).catch(() => null),
@@ -596,9 +660,10 @@ export async function renderTheme({ entries, header, columns, rowsPerImage, scal
     const measure = document.createElement("canvas").getContext("2d");
     measure.font = font(600, 13);
     const lines = entries.map((e) => wrapLines(measure, e.decor.name, CARD - 2 - INFO_PAD_X * 2, 2));
+    const nitroLine = entries.some((e) => e.on && e.from && e.nitro);
     const rows = chunk(entries.map((e, i) => i), columns).map((idx) => ({
         idx,
-        height: CARD + infoHeight(Math.max(1, ...idx.map((i) => lines[i].length))),
+        height: CARD + infoHeight(Math.max(1, ...idx.map((i) => lines[i].length)), nitroLine),
     }));
     const parts = rowsPerImage > 0 ? chunk(rows, rowsPerImage) : [rows];
     const headerH = (first) => {

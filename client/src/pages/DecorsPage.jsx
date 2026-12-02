@@ -6,6 +6,7 @@ import ConfirmModal from "../components/ConfirmModal";
 import DecorPrices from "../components/DecorPrices";
 import DecorPreview from "../components/decor/DecorPreview";
 import DecorExportModal from "../components/decor/DecorExportModal";
+import DecorUpcoming from "../components/decor/DecorUpcoming";
 import { EmptyState, Icon, Modal, Notice, PageHeader, SearchInput } from "../components/ui";
 import { money } from "../utils/format";
 import "./DecorsPage.css";
@@ -631,13 +632,16 @@ export default function DecorsPage() {
 
             <div className="tab-bar" style={{ display: "inline-flex", alignSelf: "flex-start" }}>
                 <button type="button" className={`tab-item${tab === "decors" ? " active" : ""}`} onClick={() => setTab("decors")}>Decor ({decors.length})</button>
+                <button type="button" className={`tab-item${tab === "upcoming" ? " active" : ""}`} onClick={() => setTab("upcoming")}>Upcoming</button>
                 <button type="button" className={`tab-item${tab === "prices" ? " active" : ""}`} onClick={() => setTab("prices")}>Price tiers</button>
             </div>
 
-            {error && <Notice tone="danger">{error}</Notice>}
+            {error && tab !== "upcoming" && <Notice tone="danger">{error}</Notice>}
 
             {tab === "prices" ? (
                 <DecorPrices onChange={fetchDecors} />
+            ) : tab === "upcoming" ? (
+                <DecorUpcoming />
             ) : (
                 <>
                     <div className="dc-toolbar">

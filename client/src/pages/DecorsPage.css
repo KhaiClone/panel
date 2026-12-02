@@ -10,6 +10,7 @@
     --dc-nameplate: #f59e0b;
     --dc-frame: #ec4899;
     --dc-bundle: #8b5cf6;
+    --dc-nitro: #ff73fa; /* Discord's Nitro pink: the Nitro price on upcoming decor */
     --dc-surface: rgba(15, 19, 32, 0.85);
     --dc-card: rgba(22, 28, 45, 0.9);
     --dc-preview-bg: #1e1f22;
@@ -243,6 +244,31 @@
     border: 1px solid rgba(245, 158, 11, 0.35);
 }
 .dc-card-tags .dc-badge { backdrop-filter: blur(6px); background-color: rgba(10, 12, 20, 0.7); }
+
+/* ── Upcoming tab (components/decor/DecorUpcoming.jsx) ── */
+.dc-up-card { cursor: default; }
+.dc-up-card .dc-card-info { gap: 4px; }
+.dc-up-card .dc-card-tags .dc-badge:last-child { color: var(--text); border: 1px solid rgba(255, 255, 255, 0.14); }
+.dc-up-card .dc-card-tags .dc-badge.dc-up-open { color: var(--success); border-color: var(--success-border); }
+.dc-up-nitro { color: var(--dc-nitro) !important; }
+.dc-up-hidden {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.dc-up-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 8px 12px;
+    font-size: 12px;
+    color: var(--text-muted);
+    background: var(--dc-card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+.dc-up-row strong { color: var(--text); }
 
 /* ── Sale switches (compact chips on a card) ── */
 .dc-ways {

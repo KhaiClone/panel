@@ -309,7 +309,12 @@ thích — re-take là "hợp thức hoá" trạng thái hiện tại.
   khoá = giá Discord Nitro của từng deco × số lượng (`gift-bundle-set`, vd `66000x2`, `66000x1+99000x1`),
   mỗi tổ hợp một giá — KHÔNG theo tổng giá bán gift lẻ nữa (đổi giá lẻ từng làm bundle mất giá). Panel và
   `/decor-find` của assistant phải dựng khoá giống hệt nhau; deploy panel TRƯỚC assistant.
-- **Vouchers:** phần thưởng admin trao tay sau khi claim; granted | public; claim trên cả Discord + panel.
+- **Deco sắp ra mắt** (2026-12-02): món Discord đã xếp vào theme shop nhưng chưa mở (vd 12 Days of Discord) — chỉ thấy qua
+  endpoint storefront bằng session user, nên assistant lấy (bus `decor.upcoming`), panel giữ ở kv `__decor.upcoming` +
+  tab Decors → Upcoming, decor-site có mục "Sắp ra mắt" (route public `/api/public/decors/upcoming` + `data/upcoming.json`).
+  Discord không đánh dấu theme hết hạn → theme **tự hiện chỉ khi mới** (snowflake ≤ 60 ngày) và còn cửa khóa, chủ ẩn/hiện
+  từng theme; ngày mở = **ngày đầu chủ đặt + mỗi cửa 1 ngày** theo thứ tự cửa (giờ VN), chưa đặt = "Chưa rõ ngày"; món đã mở
+  **ở lại tới khi cả theme mở hết**. Giá hiển thị = giá gốc Discord (thường + Nitro), không phải giá shop.
 - **Ticket menus:** quản cả dịch vụ + sản phẩm; owner = project import đầu tiên; `/menu` thay lệnh cũ.
 - **Stock:** /kho trên ArnTo-assistant quản mọi thứ trừ TẠO loại sản phẩm (chỉ panel).
 - **Supporters / CTV:** Supporter = role của bot (/supporter-*); Staff = owner trao tay. CTV trả theo

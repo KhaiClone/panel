@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const decorService = require("../services/decorService");
+const decorUpcoming = require("../services/decorUpcoming");
 
 // Public, read-only: what the decor site (decor.thunderbolt.io.vn) shows. Its
 // Vercel function (decor-site/api/_panel.js) finds the active panel and asks
@@ -20,6 +21,18 @@ router.get("/", async (req, res, next) => {
 router.get("/categories", async (req, res, next) => {
     try {
         res.json(await decorService.listCategories());
+    } catch (err) {
+        next(err);
+    }
+});
+
+/**
+ * GET /api/public/decors/upcoming — the "Sắp ra mắt" themes the owner shows:
+ * items with Discord's own prices, door and opening date (services/decorUpcoming.js).
+ */
+router.get("/upcoming", (req, res, next) => {
+    try {
+        res.json(decorUpcoming.publicList());
     } catch (err) {
         next(err);
     }
