@@ -69,6 +69,14 @@ export const TOOLS = [
         keywords: ["currency", "exchange", "exchange rate", "fx", "money", "usd", "vnd", "eur", "vietcombank", "doi tien", "ty gia", "ngoai te", "quy doi"],
         component: lazy(() => import("./CurrencyConverter")),
     },
+    {
+        id: "vietqr",
+        title: "VietQR",
+        description: "A bank-transfer QR any Vietnamese bank app scans: bank, account, amount and note — as a picture to send.",
+        icon: "send",
+        keywords: ["vietqr", "qr", "qr code", "bank transfer", "napas", "payment", "chuyen khoan", "ma qr", "thanh toan", "stk", "so tai khoan"],
+        component: lazy(() => import("./VietQrTool")),
+    },
 ];
 
 export const toolById = (id) => TOOLS.find((t) => t.id === id) || null;

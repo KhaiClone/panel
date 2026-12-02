@@ -2,6 +2,7 @@ const express = require("express");
 const botTools = require("../services/botTools");
 const video = require("../services/videoDownloader");
 const fx = require("../services/fxRates");
+const vietqrBanks = require("../services/vietqrBanks");
 
 // The Tools page's small features (client/src/pages/tools), two routers:
 //
@@ -17,6 +18,7 @@ const fx = require("../services/fxRates");
 //     GET    /video/jobs/:id
 //     DELETE /video/jobs/:id         cancel it, or forget it and delete its file
 //     GET    /fx/rates               market rates (vs USD) + Vietcombank's VND buy/sell, cached
+//     GET    /vietqr/banks           VietQR's bank list (code, BIN, name, logo), cached a day
 //
 //   /api/tools/video/file          no login: a plain link cannot send Authorization
 //     GET    /:id?t=<ticket>         the finished file; the ticket comes only from the
@@ -63,6 +65,7 @@ panel.delete(
 );
 
 panel.get("/fx/rates", handle(() => fx.rates()));
+panel.get("/vietqr/banks", handle(async () => ({ banks: await vietqrBanks.bankList() })));
 
 const videoFile = express.Router();
 videoFile.get("/:id", (req, res, next) => {
