@@ -184,11 +184,11 @@ export default function DecorUpcoming() {
                     <p style={{ margin: 0, fontSize: 12, color: "var(--text-muted)", flex: "1 1 360px", lineHeight: 1.6 }}>
                         Decor Discord has put in a shop theme but not opened yet, read by the decor bot from Discord&apos;s shop. A theme shows in the decor site&apos;s
                         upcoming section by itself while it is new (made by Discord in the last {data?.newDays ?? 60} days) and still has a locked door; opened
-                        doors stay until the whole theme is open. Prices are Discord&apos;s own.
+                        doors stay until the whole theme is open. Prices are Discord&apos;s own. The list changes only when you press Refresh.
                     </p>
                     <span style={{ fontSize: 12, color: "var(--text-dim)" }}>Fetched {ago(data?.fetchedAt)}</span>
                     {canEdit && (
-                        <button type="button" className="btn-primary btn-sm" onClick={refresh} disabled={busy || (data && !data.canRefresh)} title={data && !data.canRefresh ? "The decor bot does not answer decor.upcoming yet — update ArnTo-assistant" : "Ask the decor bot now (it is asked every 3 hours and after midnight)"}>
+                        <button type="button" className="btn-primary btn-sm" onClick={refresh} disabled={busy || (data && !data.canRefresh)} title={data && !data.canRefresh ? "The decor bot does not answer decor.upcoming yet — update ArnTo-assistant" : "Ask the decor bot now — nothing asks it by itself"}>
                             <Icon name="refresh" size={12} /> {busy ? "Refreshing…" : "Refresh"}
                         </button>
                     )}
@@ -197,7 +197,7 @@ export default function DecorUpcoming() {
 
             {state.error && <Notice tone="danger">{state.error}</Notice>}
             {data && !data.canRefresh && (
-                <Notice tone="warning">The decor bot has not announced <code>decor.upcoming</code> yet — update ArnTo-assistant, then this list fills in by itself.</Notice>
+                <Notice tone="warning">The decor bot has not announced <code>decor.upcoming</code> yet — update ArnTo-assistant, then press Refresh.</Notice>
             )}
             {data?.last?.ok === false && <Notice tone="danger">Last refresh failed: {data.last.message}</Notice>}
             {notice && <Notice tone={notice.ok ? "success" : "danger"}>{notice.text}</Notice>}

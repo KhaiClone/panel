@@ -1,6 +1,5 @@
 const sharedStore = require("./sharedStore");
 const discordBus = require("./discordBus");
-const lifecycle = require("./lifecycle");
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Upcoming decor: what Discord has already put in a shop theme but not opened
@@ -26,8 +25,12 @@ const lifecycle = require("./lifecycle");
 //  "date not known". The page offers a guess for a one-door-a-day theme: the
 //  open doors are 0…k-1, so door 0 opened k-1 days before the last fetch.
 //
-//  Refreshed every REFRESH_MS, once a day after 00:15 Vietnam time (a door has
-//  just opened), and from the page's Refresh button.
+//  Fetched ONLY from the page's Refresh button (owner, 2026-12-02). It used to
+//  run by itself every 3 hours and after midnight; the same day Discord revoked
+//  the selfbot account's token the assistant reads the shop with (the second
+//  IP and the storefront calls are suspects), and the user took the polling
+//  out. Between two presses the list keeps its last answer; an opening date
+//  that has passed still reads "opened" (the page and the site compare dates).
 // ─────────────────────────────────────────────────────────────────────────────
 
 const CMD = "decor.upcoming";
@@ -36,9 +39,6 @@ const SETTINGS = "__decor.upcoming.settings"; // { themes: { [themeId]: { show?:
 const NEW_DAYS = 60;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
-const REFRESH_MS = 3 * 60 * 60 * 1000;
-const AFTER_MIDNIGHT_MS = 15 * 60 * 1000;
-const TICK_MS = 10 * 60 * 1000;
 const TIMEOUT_MS = 150_000;
 const DISCORD_EPOCH = 1420070400000n;
 
@@ -207,25 +207,4 @@ const setTheme = (id, body = {}) => {
     return view(theme, { themes }, d.fetchedAt, Date.now());
 };
 
-/** Due when never fetched, older than REFRESH_MS, or the first check after 00:15 of a new Vietnam day. */
-const due = (now = Date.now()) => {
-    const at = data()?.fetchedAt;
-    if (!at) return true;
-    if (now - at >= REFRESH_MS) return true;
-    const today = vnDay(now);
-    const sinceMidnight = (now + VN_OFFSET_MS) % DAY_MS;
-    return vnDay(at) !== today && sinceMidnight >= AFTER_MIDNIGHT_MS;
-};
-
-const tick = () => {
-    const bot = owner();
-    if (!bot || !discordBus.canHandle(bot, CMD) || !due()) return;
-    refresh().catch((err) => console.error(`[Upcoming] Refresh failed: ${err.message}`));
-};
-
-const start = () => {
-    setTimeout(lifecycle.guard(tick), 60_000);
-    setInterval(lifecycle.guard(tick), TICK_MS);
-};
-
-module.exports = { CMD, NEW_DAYS, list, publicList, refresh, setTheme, start, due, snowflakeTime, vnDay, addDays, isDay, suggestFirstDay };
+module.exports = { CMD, NEW_DAYS, list, publicList, refresh, setTheme, snowflakeTime, vnDay, addDays, isDay, suggestFirstDay };

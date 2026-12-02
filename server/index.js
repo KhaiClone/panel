@@ -250,8 +250,6 @@ const startBackgroundServices = () => {
     require("./services/decorSitePublisher").start();
     // Decors: bundle gift prices go by composition — the old sum-keyed ones are moved once.
     require("./services/decorService").start();
-    // Upcoming decor (shop doors not open yet): asked of the decor bot every few hours.
-    require("./services/decorUpcoming").start();
     // Stock: closes deliveries whose answer was lost, and the hourly expiry reminders.
     require("./services/stockService").start();
     // Vouchers: closes DM batches whose answer was lost.

@@ -7,8 +7,8 @@
  * Discord created it within NEW_DAYS (an old theme such as Spooky Night with a
  * locked bundle stays hidden) and the owner can show / hide / go back to auto;
  * opening dates = the owner's first day + door, in Vietnam dates; the first-day
- * guess for a one-door-a-day theme; when the background refresh is due; the
- * public list (shown themes with a locked door) and the decor site snapshot
+ * guess for a one-door-a-day theme; no background refresh (only the Refresh
+ * button asks the bot); the public list (shown themes with a locked door) and the decor site snapshot
  * committed apart from decors.json. The bus, shared store, GitHub and the
  * decor service are stubbed.
  * Run:  node scripts/decorUpcoming.test.js
@@ -50,7 +50,7 @@ stub("services/discordBus", {
         return JSON.parse(JSON.stringify(bus.answer));
     },
 });
-stub("services/lifecycle", { guard: (fn) => fn });
+stub("services/lifecycle", { guard: (fn) => fn }); // decorSitePublisher's debounce
 stub("services/decorService", {
     onPanel: () => true,
     listDecors: async () => [{ sku_id: "1", name: "A decor" }],
@@ -221,21 +221,15 @@ const call = (server, method, url, body) =>
         assert.ok(up.isDay("2026-12-02") && !up.isDay("2026-13-01") && !up.isDay(20261202));
     });
 
-    await test("background refresh: due when stale or after 00:15 of a new Vietnam day", async () => {
-        const stored = JSON.parse(kv.get("__decor.upcoming"));
-        const at = (iso) => {
-            stored.fetchedAt = Date.parse(iso);
-            kv.set("__decor.upcoming", JSON.stringify(stored));
-        };
-        at("2026-12-02T07:00:00Z"); // 14:00 VN
-        assert.strictEqual(up.due(Date.parse("2026-12-02T08:00:00Z")), false, "an hour later");
-        assert.strictEqual(up.due(Date.parse("2026-12-02T10:00:00Z")), true, "three hours later");
-        at("2026-12-02T16:30:00Z"); // 23:30 VN
-        assert.strictEqual(up.due(Date.parse("2026-12-02T17:10:00Z")), false, "00:10 VN: the door may not be open yet");
-        assert.strictEqual(up.due(Date.parse("2026-12-02T17:16:00Z")), true, "00:16 VN, a new day");
-        kv.delete("__decor.upcoming");
-        assert.strictEqual(up.due(), true, "never fetched");
-        kv.set("__decor.upcoming", JSON.stringify(stored));
+    await test("nothing asks the bot by itself: only Refresh does (owner, 2026-12-02)", async () => {
+        assert.ok(!("start" in up) && !("due" in up), "no background job in the service");
+        const index = require("fs").readFileSync(path.join(__dirname, "..", "server", "index.js"), "utf8");
+        assert.ok(!/decorUpcoming"\)\.start/.test(index), "server/index.js does not start one");
+        const before = bus.calls;
+        up.list();
+        up.publicList();
+        up.setTheme(NEW_THEME, { firstDay: "2026-12-02" });
+        assert.strictEqual(bus.calls, before, "reading the list or saving a setting never asks the bot");
     });
 
     await test("the public list leaves out a theme whose doors are all open", async () => {
