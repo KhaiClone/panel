@@ -61,6 +61,14 @@ export const TOOLS = [
         variants: CODECS.map((c) => ({ id: c.id, title: c.name, description: c.description, keywords: c.keywords, to: `/tools/codec?c=${c.id}` })),
         component: lazy(() => import("./CodecTool")),
     },
+    {
+        id: "currency",
+        title: "Currency converter",
+        description: "Any amount between ~160 currencies at today's rate, and what Vietcombank pays or charges in VND.",
+        icon: "banknote",
+        keywords: ["currency", "exchange", "exchange rate", "fx", "money", "usd", "vnd", "eur", "vietcombank", "doi tien", "ty gia", "ngoai te", "quy doi"],
+        component: lazy(() => import("./CurrencyConverter")),
+    },
 ];
 
 export const toolById = (id) => TOOLS.find((t) => t.id === id) || null;

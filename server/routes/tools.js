@@ -1,6 +1,7 @@
 const express = require("express");
 const botTools = require("../services/botTools");
 const video = require("../services/videoDownloader");
+const fx = require("../services/fxRates");
 
 // The Tools page's small features (client/src/pages/tools), two routers:
 //
@@ -15,6 +16,7 @@ const video = require("../services/videoDownloader");
 //     POST   /video/jobs             { url, title, site, useProxy, kind, … } → a new download
 //     GET    /video/jobs/:id
 //     DELETE /video/jobs/:id         cancel it, or forget it and delete its file
+//     GET    /fx/rates               market rates (vs USD) + Vietcombank's VND buy/sell, cached
 //
 //   /api/tools/video/file          no login: a plain link cannot send Authorization
 //     GET    /:id?t=<ticket>         the finished file; the ticket comes only from the
@@ -59,6 +61,8 @@ panel.delete(
     "/video/jobs/:id",
     handle((req) => video.remove(req.params.id)),
 );
+
+panel.get("/fx/rates", handle(() => fx.rates()));
 
 const videoFile = express.Router();
 videoFile.get("/:id", (req, res, next) => {
