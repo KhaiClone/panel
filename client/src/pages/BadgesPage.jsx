@@ -14,7 +14,9 @@ import { fmtNum, money } from "../utils/format";
 //  customer's money because our own infrastructure broke is the worst outcome.
 //
 //  The owner can also add an account by hand (ManualBadgeModal): a free order with
-//  source "manual" that runs the same way. It can only be retried or cancelled.
+//  source "manual" that runs the same way. It can only be retried or cancelled —
+//  and once it stopped with nothing sent (token dead, say), the owner can Delete it:
+//  its arnto_N in the shop's books goes too, else it stays pending there for ever.
 //
 //  An order Discord took only part of (0 < sent < total) gets "Send the rest": it
 //  sends just the missing sessions, no new read, with a working token the panel holds
@@ -81,13 +83,18 @@ function Tag({ children, bg, color }) {
     );
 }
 
+// Same rule as badgeService._deletable: an order added by hand that stopped with nothing sent.
+const DELETABLE = ["token_dead", "manual_review", "error", "cancelled"];
+
 function OrderRow({ order, onAction, busy }) {
     const { canEdit } = usePageAccess("badges");
+    const { isOwner } = useAuth();
     const st = STATUS[order.status] ?? { label: order.status, tone: "neutral" };
     const pct = order.total ? Math.round((order.sent / order.total) * 100) : 0;
     const manual = order.source === "manual";
     // Same rule as badgeService._reviewable: an "error" order that sent nothing can be retried.
     const reviewable = order.status === "manual_review" || (order.status === "error" && !order.sent);
+    const deletable = isOwner && manual && DELETABLE.includes(order.status) && !(order.sent > 0);
     // Same rule as badgeService._restCount: sessions Discord never took on a part-sent order.
     const rest =
         ["game_time", "game_variety"].includes(order.badgeKey) &&
@@ -201,6 +208,13 @@ function OrderRow({ order, onAction, busy }) {
                             </Btn>
                         </>
                     )}
+                    {deletable && (
+                        <span title="Deletes this order, and its shop order in the Orders page, the monthly statistics and the buyer's history. Nothing was sent, so nothing changes on Discord.">
+                            <Btn tone="danger" disabled={busy} onClick={() => onAction(order.orderId, "delete")}>
+                                <Icon name="trash" /> Delete
+                            </Btn>
+                        </span>
+                    )}
                 </div>
             </div>
         </div>
@@ -242,10 +256,20 @@ export default function BadgesPage() {
         ) {
             return;
         }
+        if (
+            action === "delete" &&
+            !window.confirm(
+                "Delete this order added by hand? Its shop order goes too — from the Orders page, the monthly " +
+                    "statistics and the buyer's history. This cannot be undone.",
+            )
+        ) {
+            return;
+        }
         setBusy(true);
         setError("");
         try {
             if (action === "send-rest") await api.post(`/badges/${orderId}/send-rest`);
+            else if (action === "delete") await api.delete(`/badges/${orderId}`);
             else await api.post(`/badges/${orderId}/resolve`, { action });
             await load();
         } catch (err) {

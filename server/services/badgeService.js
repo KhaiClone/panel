@@ -49,6 +49,7 @@ const resellers = require("./resellerService");
 const proxyPool = require("./proxyPool");
 const callbacks = require("./callbackService");
 const shopOrders = require("./autoShopOrders");
+const panelLog = require("./panelLog");
 
 const MODEL = "badge_orders";
 const ACCOUNTS = "badge_accounts";
@@ -922,6 +923,7 @@ const _reviewable = (o) => o.status === "manual_review" || (o.status === "error"
 async function resolveManual(orderId, action) {
     const order = await _get(orderId);
     if (!order) throw _err("Order not found", 404);
+    if (running.has(orderId)) throw _err("This order is already running", 409); // vd đang bị xoá (deleteManual)
     if (!_reviewable(order)) throw _err("The order is not waiting for review");
 
     if (action === "retry") {
@@ -945,6 +947,51 @@ async function resolveManual(orderId, action) {
         return _shape(await _get(orderId));
     }
     throw _err(`Invalid action: ${action}`);
+}
+
+// ── Xoá đơn tay ──────────────────────────────────────────────────────────────────
+
+// Trạng thái đã dừng hẳn. Kèm điều kiện sent = 0: Discord chưa nhận phiên nào.
+const DELETABLE = new Set(["token_dead", "manual_review", "error", "cancelled"]);
+
+/** Đơn tay đã dừng mà chưa gửi được gì — trang /badges dùng đúng luật này để hiện nút Delete. */
+const _deletable = (o) => o?.source === "manual" && DELETABLE.has(o.status) && !(o.sent > 0) && !running.has(o.orderId);
+
+/**
+ * Xoá hẳn một đơn THÊM TAY chưa gửi được phiên nào (owner, trang /badges). Người
+ * dùng 2026-12-03: hai đơn tay token_dead (arnto_3010, arnto_3113) treo `pending`
+ * mãi trong sổ Shop — token_dead không duyệt được, còn đơn có `source` thì Orders
+ * và /order-remove không cho xoá. Đơn tay miễn phí nên không có tiền phải hoàn;
+ * chưa gửi gì nên Discord không có gì để gỡ. Đơn đã gửi một phần, hay đơn bán qua
+ * ArnTo-Auto (có tiền), thì không xoá được.
+ *
+ * Đơn `arnto_N` trong sổ Shop đi trước (autoShopOrders.remove): Shop không xoá
+ * được thì đơn ở panel giữ nguyên, bấm lại được. Không báo khách, không webhook —
+ * đơn tay không có webhook nào.
+ */
+async function deleteManual(orderId) {
+    const order = await _get(orderId);
+    if (!order) throw _err("Order not found", 404);
+    if (order.source !== "manual") throw _err("Only an order added by hand can be deleted", 409);
+    if (order.sent > 0) throw _err("Part of this order already reached Discord — it cannot be deleted", 409);
+    if (!_deletable(order)) throw _err("Only an order that has stopped can be deleted", 409);
+
+    // Giữ chỗ trong `running` lúc chờ Shop: Retry / Send the rest / processOrder
+    // đều bỏ qua đơn đang chạy, nên không ai chạy lại đơn đang bị xoá.
+    running.add(orderId);
+    try {
+        const shopOrderId = await shopOrders.remove(`badge:${orderId}`);
+        await db.findOneAndDelete(MODEL, { orderId });
+        panelLog.add(
+            "owner",
+            `Owner deleted an Auto Badge order added by hand — ${order.username || order.accountId} · ` +
+                `${shopOrders.badgeName(order.badgeKey, order.tierName)} · ${order.status}` +
+                (shopOrderId ? ` · shop order \`${shopOrderId}\` deleted too` : ""),
+        );
+        return { message: "Order deleted", orderId, shopOrderId };
+    } finally {
+        running.delete(orderId);
+    }
 }
 
 // ── Gửi phần còn thiếu ───────────────────────────────────────────────────────────
@@ -1262,6 +1309,7 @@ module.exports = {
     createManualOrder,
     processOrder,
     resolveManual,
+    deleteManual,
     sendRest,
     listOrders,
     getOrder,

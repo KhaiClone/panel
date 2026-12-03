@@ -96,6 +96,21 @@ router.post("/:orderId/resolve", async (req, res, next) => {
     }
 });
 
+/**
+ * DELETE /api/badges/:orderId — xoá hẳn đơn THÊM TAY đã dừng mà chưa gửi được gì,
+ * kèm đơn arnto_N của nó trong sổ Shop (badgeService.deleteManual). Owner only:
+ * nó viết lại sổ của Shop, không hoàn tác được.
+ */
+router.delete("/:orderId", async (req, res, next) => {
+    if (req.auth?.kind !== "owner") return res.status(403).json({ error: "Only the owner can delete orders" });
+    try {
+        res.json(await badgeService.deleteManual(req.params.orderId));
+    } catch (err) {
+        if (err.status) return res.status(err.status).json({ error: err.message });
+        next(err);
+    }
+});
+
 /** POST /api/badges/:orderId/send-rest — gửi nốt các phiên Discord chưa nhận (chạy nền) */
 router.post("/:orderId/send-rest", async (req, res, next) => {
     try {

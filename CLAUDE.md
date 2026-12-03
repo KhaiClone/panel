@@ -304,7 +304,9 @@ thích — re-take là "hợp thức hoá" trạng thái hiện tại.
   chỉ Nitro), đọc bằng token chính khách, không reader; acc chưa có thành tựu nào (Discord 404 cả hai
   đường) tính là 0; gửi xong là xong (không đọc lại); đã có mốc mà mua = mất tiền (forfeit); lỗi đọc → chờ
   duyệt tay, không tự tịch thu. Đơn **thêm tay** trên trang /badges: owner only, miễn phí, acc không đọc
-  được thì owner nhập giá trị hiện tại; không bao giờ forfeit (chỉ Retry/Cancel).
+  được thì owner nhập giá trị hiện tại; không bao giờ forfeit (chỉ Retry/Cancel). Đơn tay đã dừng (token dead / needs
+  review / error / cancelled) mà **chưa gửi được phiên nào** → owner **Delete** được trên /badges (2026-12-03): xoá luôn
+  đơn `arnto_N` của nó trong sổ Shop — Shop xoá trước (bus `order.delete` kèm `externalId`), Shop từ chối thì panel giữ nguyên.
 - **Auto Quest:** pause là một công tắc toàn cục (đơn mới vẫn lưu, chưa chạy); "Run now" không tính là
   lượt chạy theo lịch; lỗi token monthly lưu ở key riêng `quest_monthly_outcome`.
 - **Deco Gift:** Auto host việc bán, chỉ nói chuyện với panel; panel nhờ Shop tạo đơn `arnto_N`;
@@ -350,7 +352,8 @@ thích — re-take là "hợp thức hoá" trạng thái hiện tại.
   /quests, /badges (tính **giá thường**, người mua = acc nếu không có ref) — là đơn Shop `arnto_N`, seller **KhaiDev**,
   `source` autoQuest / autoQuestMonthly / autoBadge. Panel giữ sổ (`autoShopOrders.js`, outbox qua bus `order.record`),
   Shop ghi im lặng (không waiting-list, không DM; role vẫn cấp khi hoàn tất). Tiền tính **lúc xong đơn** (tháng: lúc
-  trả); badge tịch thu = completed, hoàn/huỷ = cancelled. Đơn có `source` không Done/Cancel/Delete/Edit tay. Đơn cũ:
+  trả); badge tịch thu = completed, hoàn/huỷ = cancelled. Đơn có `source` không Done/Cancel/Delete/Edit tay trên Orders /
+  `/order-remove` — ngoại lệ duy nhất: hệ thống chạy đơn tự xoá nó (Delete đơn badge tay ở trên). Đơn cũ:
   badge ghi đủ, quest tháng ước từ gói còn trên panel, **quest lẻ cũ bỏ** (không có giá).
 - **Buyers** (2026-11-01): trang /buyers = mọi khách + hồ sơ kiểu `/me` + xếp hạng theo Month/Year/All time/khoảng ngày
   (giờ VN, đơn tính theo ngày đặt). Số liệu tính từ `orders` trên panel (giống Orders), **không** từ `buyers` của Shop.

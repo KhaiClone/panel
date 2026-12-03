@@ -220,18 +220,69 @@ async function settle(externalId, want) {
     }
 }
 
+// ── Remove: the order is deleted where it is run ─────────────────────────────
+
+// externalIds being removed — the worker keeps off them, or it could record in
+// the shop an order that is going away (a row not yet in the books).
+const removing = new Set();
+// The row the worker is sending right now: { externalId, done }.
+let stepping = null;
+
+/**
+ * The panel deletes its own record of an auto order (badgeService.deleteManual:
+ * an Auto Badge order added by hand that never sent anything — user,
+ * 2026-12-03). Its `arnto_N` must go from the shop's books too, or it waits
+ * there as pending for ever: `order.delete` with the order's externalId, which
+ * is what lets the shop delete an order with a `source` (the Orders page's
+ * Delete, and /order-remove, still cannot). An order the shop no longer has is
+ * fine. Throws when the shop did not delete it — the caller then keeps its own
+ * record, and Delete can be pressed again.
+ * @returns {Promise<string|null>} the shop's order id that was deleted, if any
+ */
+async function remove(externalId) {
+    await ready();
+    removing.add(externalId);
+    try {
+        if (stepping?.externalId === externalId) await stepping.done.catch(() => {});
+        const row = await db.findOne(MODEL, { externalId });
+        const stored = sharedStore.run("orders", "findOne", { query: { externalId } });
+        const shopOrderId = row?.shopOrderId || stored?.orderId || null;
+        if (shopOrderId) {
+            const shop = shopFor("order.delete");
+            if (!shop) {
+                throw Object.assign(new Error(`ArnTo-Shop is not taking "order.delete" on the Discord bus — ${shopOrderId} was not deleted`), {
+                    status: 503,
+                });
+            }
+            try {
+                await discordBus.request(shop, "order.delete", { orderId: shopOrderId, externalId }, { timeoutMs: BUS_TIMEOUT });
+            } catch (err) {
+                if (!notFound(err)) {
+                    throw Object.assign(new Error(`ArnTo-Shop did not delete ${shopOrderId}: ${err.message}`), { status: err.status || 502 });
+                }
+            }
+        }
+        if (row) await serial(() => db.findOneAndDelete(MODEL, { externalId }));
+        return shopOrderId;
+    } finally {
+        removing.delete(externalId);
+    }
+}
+
 // ── Worker ───────────────────────────────────────────────────────────────────
 
 /** Busy-or-done errors from the shop that mean "already in that state". */
 const alreadyIn = (err) => String(err?.message || "").match(/already (completed|cancelled)/i)?.[1]?.toLowerCase() ?? null;
 const notFound = (err) => /order not found/i.test(String(err?.message || ""));
 
-/** The shop, when it can take the books: it owns `orders` here and announced "order.record". */
-const shopId = () => {
+/** The shop, when it owns `orders` here and announced `cmd`. */
+const shopFor = (cmd) => {
     const row = sharedStore.nameRow("orders");
     if (row?.state !== "active" || !row.owner) return null;
-    return discordBus.canHandle(row.owner, CMD) ? row.owner : null;
+    return discordBus.canHandle(row.owner, cmd) ? row.owner : null;
 };
+/** The shop, when it can take the books. */
+const shopId = () => shopFor(CMD);
 
 async function step(shop, r) {
     let { have, shopOrderId } = r;
@@ -302,9 +353,12 @@ async function runSync() {
     let fails = 0;
     for (const r of await all()) {
         if (r.shopOrderId && r.have === r.want) continue;
+        if (removing.has(r.externalId)) continue;
         if (!lifecycle.isActive()) return;
         try {
-            await step(shop, r);
+            const done = step(shop, r);
+            stepping = { externalId: r.externalId, done };
+            await done;
             fails = 0;
         } catch (err) {
             const tries = (r.tries || 0) + 1;
@@ -312,6 +366,8 @@ async function runSync() {
             console.warn(`[AutoShopOrders] ${r.externalId}: ${err.message}`);
             if (tries === 5) panelLog.add("warn", `Auto orders: the shop keeps refusing ${r.name} (${r.externalId}): ${err.message}`);
             if (++fails >= MAX_FAILS_IN_A_ROW) return;
+        } finally {
+            stepping = null;
         }
     }
     const cutoff = Date.now() - KEEP_MS;
@@ -339,6 +395,7 @@ module.exports = {
     ready,
     open,
     settle,
+    remove,
     sync,
     start,
 };
