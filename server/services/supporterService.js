@@ -247,6 +247,77 @@ const ledger = ({ userId, kind, limit = 500 } = {}) => {
         .map(toEntry);
 };
 
+// ── Names ────────────────────────────────────────────────────────────────────
+
+// A supporter's name on the page is the tag saved with their row. The shop's
+// one-time import (2026-10-08) took it from its own Discord cache, which only
+// held the users it had seen since its last restart: everyone else came in
+// with none, and the page showed just their ID for two months. One added from
+// the page while the bus was down has none either. The panel's bot looks the
+// missing ones up — a few per second, never one that already has a name — and
+// the page's listings wait a little for it, so the name shows on that open.
+const TAG_GAP_MS = 250;
+const TAG_RETRY_MS = 3_600_000; // no such user / Discord failed: asked again an hour later
+const TAG_WAIT_MS = 3_000;
+const tagFailedAt = new Map();
+let filling = null;
+
+const missingTags = () =>
+    conn()
+        .prepare("SELECT user_id FROM supporters WHERE user_tag IS NULL OR TRIM(user_tag) = '' ORDER BY active DESC, joined_at")
+        .pluck()
+        .all()
+        .filter((id) => !(Date.now() - (tagFailedAt.get(id) || 0) < TAG_RETRY_MS));
+
+/** Look the missing tags up with the panel's bot → how many were filled (one run at a time). */
+const fillTags = () => {
+    if (filling) return filling;
+    const ids = missingTags();
+    if (!ids.length) return Promise.resolve(0);
+    filling = (async () => {
+        let filled = 0;
+        for (const [i, id] of ids.entries()) {
+            if (i) await new Promise((r) => setTimeout(r, TAG_GAP_MS));
+            let tag;
+            try {
+                tag = await discordBus.userTag(id);
+            } catch {
+                tag = null; // 10013 = no such user, or Discord failed
+            }
+            if (tag === undefined) break; // the bus is down: the next listing tries again
+            if (!str(tag, 64)) {
+                tagFailedAt.set(id, Date.now());
+                continue;
+            }
+            tagFailedAt.delete(id);
+            // Only a row still without one: a tag typed in meanwhile wins.
+            filled += conn()
+                .prepare("UPDATE supporters SET user_tag = ? WHERE user_id = ? AND (user_tag IS NULL OR TRIM(user_tag) = '')")
+                .run(str(tag, 64), id).changes;
+        }
+        if (filled) console.log(`[Supporter] Filled in ${filled} missing name(s) from Discord`);
+        return filled;
+    })()
+        .catch((err) => {
+            console.warn(`[Supporter] Could not look names up: ${err.message}`);
+            return 0;
+        })
+        .finally(() => {
+            filling = null;
+        });
+    return filling;
+};
+
+/** For the page: start the lookups still owed and wait for them, at most `waitMs`. */
+const namesReady = (waitMs = TAG_WAIT_MS) =>
+    new Promise((resolve) => {
+        const timer = setTimeout(resolve, waitMs);
+        fillTags().then(() => {
+            clearTimeout(timer);
+            resolve();
+        });
+    });
+
 // ── Validation ───────────────────────────────────────────────────────────────
 
 const userIdOf = (v) => {
@@ -556,6 +627,8 @@ module.exports = {
     list,
     get,
     ledger,
+    fillTags,
+    namesReady,
     add,
     update,
     remove,

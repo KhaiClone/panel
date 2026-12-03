@@ -9,8 +9,9 @@ const ticketMenus = require("../services/ticketMenuService");
 //     GET    /banks                    VietQR's bank list (cached a day)
 //     GET    /settings                 the welcome / farewell DM texts
 //     PUT    /settings                 { welcome, farewell } ("" = the default)
-//     GET    /?all=1                   supporters (all = with the ones who left)
-//     GET    /ledger?userId=&kind=     the salary history, newest first
+//     GET    /?all=1                   supporters (all = with the ones who left); missing names
+//                                      are looked up on Discord first (a few seconds at most)
+//     GET    /ledger?userId=&kind=     the salary history, newest first (same wait)
 //     POST   /sync                     the shop checks the Supporter role
 //     POST   /                         { userId, bankCode, bankBin, accountNumber, accountName, note }
 //     GET    /:userId
@@ -64,8 +65,21 @@ panel.get(
 panel.get("/banks", handle(async () => ({ banks: await bankList() })));
 panel.get("/settings", handle(() => supporters.getSettings()));
 panel.put("/settings", handle((req) => supporters.setSettings(req.body || {})));
-panel.get("/", handle((req) => ({ supporters: supporters.list({ all: !!req.query.all }) })));
-panel.get("/ledger", handle((req) => ({ entries: supporters.ledger({ userId: req.query.userId || null, kind: req.query.kind || null }) })));
+// Both wait a little for the names still missing (the panel's bot looks them up).
+panel.get(
+    "/",
+    handle(async (req) => {
+        await supporters.namesReady();
+        return { supporters: supporters.list({ all: !!req.query.all }) };
+    }),
+);
+panel.get(
+    "/ledger",
+    handle(async (req) => {
+        await supporters.namesReady();
+        return { entries: supporters.ledger({ userId: req.query.userId || null, kind: req.query.kind || null }) };
+    }),
+);
 panel.post("/sync", handle(() => supporters.syncRoles()));
 panel.post("/", handle((req) => supporters.add(req.body || {}, fromPanel)));
 panel.get("/:userId", handle((req) => supporters.get(req.params.userId)));
