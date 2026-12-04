@@ -3,6 +3,7 @@ const path = require("path");
 const router = express.Router();
 const nginx = require("../services/nginx");
 const limits = require("../services/nginxLimits");
+const fail2ban = require("../services/fail2ban");
 const { resolveTarget } = require("../utils/paths");
 
 // pm2Name becomes part of the config filename — never allow path characters.
@@ -160,7 +161,10 @@ router.get("/limits", (req, res) => {
  * POST /nginx/limits (1.16.0+)   body: { trusted: [ip | cidr] }
  * The addresses never limited (every node, the WireGuard overlay — the panel
  * sends them). Rewrites the zones only when something changed, then adds the
- * limits to site vhosts that lack them. → { ready, changed, error, patched }
+ * limits to site vhosts that lack them. → { ready, changed, error, patched, fail2ban }
+ * fail2ban (1.17.0+): the jail banning what the limits keep refusing, given the
+ * same list (services/fail2ban.js) — its state and who is banned now, so the
+ * panel sees bans come and go without asking each node separately.
  */
 router.post("/limits", async (req, res, next) => {
     try {
@@ -168,7 +172,15 @@ router.post("/limits", async (req, res, next) => {
         if (error) return res.status(400).json({ error });
         const r = await limits.ensure({ trusted: list });
         const p = r.ready ? await limits.patchSites() : { patched: [], error: null };
-        res.json({ ready: r.ready, changed: r.changed, error: r.error || p.error, patched: p.patched });
+        const jail = await fail2ban.ensure({ trusted: list }).catch((err) => ({ installed: null, error: err.message }));
+        const now = jail.active ? await fail2ban.status().catch(() => null) : null;
+        res.json({
+            ready: r.ready,
+            changed: r.changed,
+            error: r.error || p.error,
+            patched: p.patched,
+            fail2ban: { ...jail, banned: now?.banned || [] },
+        });
     } catch (err) {
         next(err);
     }

@@ -2,6 +2,7 @@ const net = require("net");
 const nodeService = require("./nodeService");
 const lifecycle = require("./lifecycle");
 const { OVERLAY_CIDR } = require("./wgService");
+const nodeFail2ban = require("./nodeFail2ban");
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Per-address rate limits in nginx on every node (2026-12-04) — the panel's half.
@@ -15,7 +16,8 @@ const { OVERLAY_CIDR } = require("./wgService");
 //
 //  Pushed at start and every 10 minutes, so a node joining or changing address
 //  reaches the others; an agent given the list it has changes nothing. Agents
-//  older than 1.16.0 answer 404 and are skipped quietly.
+//  older than 1.16.0 answer 404 and are skipped quietly. The same push sets up
+//  the agent's fail2ban jail (1.17.0+) and brings back who it bans.
 // ─────────────────────────────────────────────────────────────────────────────
 
 const PUSH_EVERY_MS = 10 * 60 * 1000;
@@ -49,9 +51,13 @@ const pushTo = async (node, trusted) => {
     const base = { nodeId: node._id, name: node.name };
     if (nodeService.isNodeOffline(node._id)) return { ...base, ok: false, skipped: "offline" };
     try {
-        const r = await nodeService.agentRequest(node, "post", "/nginx/limits", { data: { trusted }, timeout: 60_000 });
+        // 2 minutes: an agent changing its fail2ban jail has fail2ban test the
+        // whole configuration and reload the jail before it answers.
+        const r = await nodeService.agentRequest(node, "post", "/nginx/limits", { data: { trusted }, timeout: 120_000 });
         note(node, r.error ? `nginx rate limits not installed — ${r.error}` : null);
         if (r.patched?.length) console.log(`[Limits] ${node.name}: rate limits added to ${r.patched.join(", ")}`);
+        // Agent 1.17.0+: its fail2ban jail and who it bans (services/nodeFail2ban.js).
+        nodeFail2ban.track(node, r.fail2ban);
         return { ...base, ok: !r.error, ...r };
     } catch (err) {
         if (err.agentStatus === 404) return { ...base, ok: false, skipped: "agent older than 1.16.0" };

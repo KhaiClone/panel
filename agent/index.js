@@ -24,6 +24,7 @@ app.use("/fs", require("./routes/fs"));
 app.use("/logs", require("./routes/logs"));
 app.use("/keys", require("./routes/keys"));
 app.use("/nginx", require("./routes/nginx"));
+app.use("/fail2ban", require("./routes/fail2ban"));
 app.use("/ufw", require("./routes/ufw"));
 app.use("/wg", require("./routes/wg"));
 app.use("/logrotate", require("./routes/logrotate"));
@@ -70,3 +71,7 @@ require("./services/logrotate").ensureOnBoot();
 // Per-address rate limits in nginx: the zones file, then the site vhosts from
 // before them (services/nginxLimits.js). A node without nginx skips it.
 require("./services/nginxLimits").startOnBoot();
+
+// fail2ban's jail for addresses those limits keep refusing (services/fail2ban.js).
+// Only when fail2ban is installed — the agent never installs it.
+require("./services/fail2ban").startOnBoot();

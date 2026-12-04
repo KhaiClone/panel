@@ -6,6 +6,7 @@ import ConfirmModal from "../components/ConfirmModal";
 import NodeModal from "../components/NodeModal";
 import RemoveNodeModal from "../components/RemoveNodeModal";
 import LogRotateSection from "../components/LogRotateSection";
+import Fail2banSection from "../components/Fail2banSection";
 import Section from "./panel/Section";
 import { DataTable, Icon, Notice, PageHeader, StatusBadge } from "../components/ui";
 
@@ -316,6 +317,11 @@ export default function NodeDetailPage() {
             {/* pm2-logrotate — each node rotates its own PM2 logs */}
             <Section title="Log rotation" hint="pm2-logrotate — keeps PM2 logs from filling the disk">
                 <LogRotateSection key={id} nodeId={id} />
+            </Section>
+
+            {/* fail2ban — the agent's jail behind the nginx rate limits */}
+            <Section title="Blocked addresses" hint="fail2ban — shuts out addresses the rate limits keep refusing">
+                <Fail2banSection key={id} nodeId={id} />
             </Section>
 
             {/* Agent logs */}

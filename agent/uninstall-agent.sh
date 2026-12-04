@@ -21,6 +21,8 @@
 #      with --cert
 #    - the nginx rate limits (00-bot-panel-limits.conf + its snippet), unless a
 #      site vhost left on the machine still uses them
+#    - the agent's fail2ban jail (jail.d/bot-panel.conf + its filter) and its
+#      bans; fail2ban itself and the machine's other jails stay
 #    - ~/panel, ~/lavalink, ~/.panel-node, and ~/bots / ~/sites when empty
 #    - /etc/sudoers.d/bot-panel-agent-<user>
 #
@@ -31,7 +33,7 @@
 #    --keep-firewall  the 80/443 rules when the setup added those, and UFW is
 #                     turned off again if the setup is what turned it on
 #    --keep-packages  packages: exactly those apt's history.log shows the setup
-#                     NEWLY installed (nginx, certbot, WireGuard, Java, Chrome,
+#                     NEWLY installed (nginx, certbot, WireGuard, fail2ban, Java, Chrome,
 #                     Node.js and their dependencies…), the global PM2 it
 #                     installed, and the NodeSource and Google Chrome apt
 #                     sources. Packages that were already there are kept, and
@@ -399,6 +401,15 @@ if [ -f "$LIMITS_ZONES" ] || [ -f "$LIMITS_SNIPPET" ]; then
         say "nginx: removed the panel's rate limits"
         if nginx -t >/dev/null 2>&1; then systemctl reload nginx >/dev/null 2>&1; fi
     fi
+fi
+# The agent's fail2ban jail (agent services/fail2ban.js). Stopping it lifts its
+# bans; the machine's other jails are not reloaded.
+F2B_JAIL=/etc/fail2ban/jail.d/bot-panel.conf
+F2B_FILTER=/etc/fail2ban/filter.d/bot-panel-limit.conf
+if [ -f "$F2B_JAIL" ] || [ -f "$F2B_FILTER" ]; then
+    rm -f "$F2B_JAIL" "$F2B_FILTER"
+    if command -v fail2ban-client >/dev/null 2>&1; then fail2ban-client stop bot-panel-limit >/dev/null 2>&1 || true; fi
+    say "fail2ban: removed the panel's jail and its bans"
 fi
 for d in "${CERTS[@]}"; do
     if [ -d "/etc/letsencrypt/live/$d" ] && command -v certbot >/dev/null 2>&1; then

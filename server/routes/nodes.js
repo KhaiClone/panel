@@ -7,6 +7,7 @@ const nodeSetup = require("../services/nodeSetup");
 const nodeJoin = require("../services/nodeJoin");
 const nodeRemoval = require("../services/nodeRemoval");
 const nodeLogrotate = require("../services/nodeLogrotate");
+const nodeFail2ban = require("../services/nodeFail2ban");
 const history = require("../services/historyService");
 
 // Mounted behind authMiddleware (see index.js).
@@ -318,6 +319,20 @@ router.post("/:id/logrotate/install", withNode(async (node, req, res) => {
  */
 router.put("/:id/logrotate", withNode(async (node, req, res) => {
     res.json(await nodeLogrotate.set(node, req.body || {}));
+}));
+
+/**
+ * GET /api/nodes/:id/fail2ban — the agent's jail for addresses the nginx rate
+ * limits keep refusing: { supported, installed, running, active, error, policy,
+ * counters, banned: [{ ip, at, until }] } (services/nodeFail2ban.js).
+ */
+router.get("/:id/fail2ban", withNode(async (node, req, res) => {
+    res.json(await nodeFail2ban.status(node));
+}));
+
+/** POST /api/nodes/:id/fail2ban/unban   body: { ip } → { ip, unbanned } */
+router.post("/:id/fail2ban/unban", withNode(async (node, req, res) => {
+    res.json(await nodeFail2ban.unban(node, req.body?.ip));
 }));
 
 /**

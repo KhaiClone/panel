@@ -19,9 +19,9 @@
 #  commands it runs through sudo (ufw, wg, nginx, certbot, …).
 #
 #  What it does:
-#    1. Installs Node.js 22, git, PM2, UFW, nginx, certbot, WireGuard, Java 17,
-#       Google Chrome (amd64, fetched with aria2, for spotify-tokener), build tools (for the
-#       agent's native terminal module)
+#    1. Installs Node.js 22, git, PM2, UFW, nginx, certbot, WireGuard, fail2ban,
+#       Java 17, Google Chrome (amd64, fetched with aria2, for spotify-tokener),
+#       build tools (for the agent's native terminal module)
 #    2. Creates ~/bots and ~/sites of that user
 #    3. Clones the panel repo (agent lives inside it) to ~/panel — on the
 #       panel's own commit when it says which
@@ -110,7 +110,9 @@ fi
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
 # build-essential: the agent's node-pty has no Linux prebuilds and compiles on install.
-apt-get install -y curl git ufw ca-certificates nginx certbot python3-certbot-nginx python3-venv python3-pip wireguard-tools build-essential
+# fail2ban: the agent adds a jail of its own for addresses the nginx rate limits
+# keep refusing (agent/services/fail2ban.js); Ubuntu's sshd jail comes with it.
+apt-get install -y curl git ufw ca-certificates nginx certbot python3-certbot-nginx python3-venv python3-pip wireguard-tools build-essential fail2ban
 # Lavalink needs Java 17+. Not fatal: the node works without it, and the
 # Lavalink page shows what is missing.
 apt-get install -y openjdk-17-jre-headless || echo "[setup] WARNING: could not install Java 17 — Lavalink will not run until it is installed"
@@ -213,14 +215,15 @@ else
 fi
 
 # 5. Privileges ───────────────────────────────────────────────────────────────
-# A non-root agent runs ufw / wg / nginx / certbot and a few file moves into
-# /etc through `sudo` (agent/services/ufw.js, wg.js, nginx.js), with no one there
+# A non-root agent runs ufw / wg / nginx / certbot / fail2ban-client and a few
+# file moves into /etc through `sudo` (agent/services/ufw.js, wg.js, nginx.js,
+# fail2ban.js), with no one there
 # to type a password. cp/mv/bash as root make this root-equivalent for the user
 # — the same trust the agent has when it runs as root.
 if [ "$RUN_USER" != "root" ]; then
     SUDO_CMDS=""
     MISSING=""
-    for c in ufw wg wg-quick nginx certbot systemctl mkdir cp chmod mv rm test bash; do
+    for c in ufw wg wg-quick nginx certbot fail2ban-client systemctl mkdir cp chmod mv rm test bash; do
         p=$(type -P "$c" || true)
         if [ -n "$p" ]; then SUDO_CMDS="${SUDO_CMDS:+$SUDO_CMDS, }$p"; else MISSING="$MISSING $c"; fi
     done
