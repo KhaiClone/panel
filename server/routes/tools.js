@@ -3,6 +3,7 @@ const botTools = require("../services/botTools");
 const video = require("../services/videoDownloader");
 const fx = require("../services/fxRates");
 const vietqrBanks = require("../services/vietqrBanks");
+const idLookup = require("../services/idLookup");
 
 // The Tools page's small features (client/src/pages/tools), two routers:
 //
@@ -19,6 +20,7 @@ const vietqrBanks = require("../services/vietqrBanks");
 //     DELETE /video/jobs/:id         cancel it, or forget it and delete its file
 //     GET    /fx/rates               market rates (vs USD) + Vietcombank's VND buy/sell, cached
 //     GET    /vietqr/banks           VietQR's bank list (code, BIN, name, logo), cached a day
+//     GET    /discord-id/:id         when it was made, who / what it is on Discord, and on this panel
 //
 //   /api/tools/video/file          no login: a plain link cannot send Authorization
 //     GET    /:id?t=<ticket>         the finished file; the ticket comes only from the
@@ -66,6 +68,7 @@ panel.delete(
 
 panel.get("/fx/rates", handle(() => fx.rates()));
 panel.get("/vietqr/banks", handle(async () => ({ banks: await vietqrBanks.bankList() })));
+panel.get("/discord-id/:id", handle((req) => idLookup.lookup(req.params.id)));
 
 const videoFile = express.Router();
 videoFile.get("/:id", (req, res, next) => {

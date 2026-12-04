@@ -77,6 +77,14 @@ export const TOOLS = [
         keywords: ["vietqr", "qr", "qr code", "bank transfer", "napas", "payment", "chuyen khoan", "ma qr", "thanh toan", "stk", "so tai khoan"],
         component: lazy(() => import("./VietQrTool")),
     },
+    {
+        id: "discord-id",
+        title: "Discord ID lookup",
+        description: "When an ID was made and who or what it is — user, bot, server, channel — and what this panel knows about it.",
+        icon: "user",
+        keywords: ["discord", "id", "snowflake", "user", "account", "account age", "server", "guild", "channel", "lookup", "tra id", "kiem tra acc", "ngay tao", "tuoi acc"],
+        component: lazy(() => import("./DiscordIdLookup")),
+    },
 ];
 
 export const toolById = (id) => TOOLS.find((t) => t.id === id) || null;
