@@ -210,6 +210,46 @@ const record = (id) => store.get("bots").find((b) => b._id === id);
         assert.match(u.body.error, /valid API port/);
     });
 
+    await test("the rate limit switch is stored and sent to the vhost; sites from before count as on", async () => {
+        record(apiId).websiteConfig = { ...record(apiId).websiteConfig };
+        delete record(apiId).websiteConfig.rateLimit;
+        calls.length = 0;
+        const keep = await call("PUT", `/api/bots/${apiId}/website-config`, { port: "3002" });
+        assert.strictEqual(keep.status, 200, JSON.stringify(keep.body));
+        assert.strictEqual(nginxWrites()[0].rateLimit, true);
+        calls.length = 0;
+        const off = await call("PUT", `/api/bots/${apiId}/website-config`, { rateLimit: false });
+        assert.strictEqual(off.status, 200, JSON.stringify(off.body));
+        assert.strictEqual(off.body.bot.websiteConfig.rateLimit, false);
+        assert.strictEqual(nginxWrites()[0].rateLimit, false);
+    });
+
+    console.log("Custom domain");
+
+    await test("setting a domain keeps the site's own nginx directives and its rate limit switch", async () => {
+        // The bug (until 2026-12-05): the vhost written here had no extraConfig.
+        record(apiId).websiteConfig = { ...record(apiId).websiteConfig, extraNginxConfig: "client_max_body_size 5m;", rateLimit: false };
+        calls.length = 0;
+        const r = await call("POST", `/api/bots/${apiId}/domain`, { domain: "api.example.com" });
+        assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+        const [w] = nginxWrites();
+        assert.deepStrictEqual(
+            { domain: w.domain, extraConfig: w.extraConfig, rateLimit: w.rateLimit },
+            { domain: "api.example.com", extraConfig: "client_max_body_size 5m;", rateLimit: false },
+        );
+        assert.ok(calls.some((c) => c.name === "nginxEnableSSL" && c.args[1] === "api.example.com"));
+    });
+
+    await test("a site without directives sends none, and is rate limited", async () => {
+        const s = await call("POST", "/api/bots", site("plain", { mode: "api", apiPort: "7160" }));
+        assert.strictEqual(s.status, 201, JSON.stringify(s.body));
+        calls.length = 0;
+        const r = await call("POST", `/api/bots/${s.body._id}/domain`, { domain: "plain.example.com" });
+        assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+        const [w] = nginxWrites();
+        assert.deepStrictEqual({ extraConfig: w.extraConfig, rateLimit: w.rateLimit }, { extraConfig: null, rateLimit: true });
+    });
+
     server.close();
     if (failures) {
         console.error(`\n${failures} check(s) failed`);

@@ -1164,13 +1164,16 @@ router.post("/:id/domain", async (req, res, next) => {
             await executor.ufwClosePort(bot, wc.port);
         }
 
-        // Write nginx config with new domain (on the bot's node)
+        // Write nginx config with new domain (on the bot's node). The site's own
+        // directives go with it: until 2026-12-05 they were left out here, so a
+        // new domain served without them until the site's next start rewrote it.
         await executor.nginxWriteConfig(bot, {
             mode: wc.mode,
             port: wc.port,
             apiPort: wc.apiPort || null,
             distFolder: wc.distFolder,
             domain,
+            extraConfig: wc.extraNginxConfig || null,
             rateLimit: wc.rateLimit !== false,
         });
 
