@@ -10,7 +10,7 @@ import ShellTerminal from '../components/ShellTerminal';
 import NodeVersionCard from '../components/NodeVersionCard';
 import CustomerPanel from '../components/CustomerPanel';
 import { useData } from '../context/DataContext';
-import { Icon, Notice, PageHeader, StatCard, StatusBadge, StatusIcon } from '../components/ui';
+import { Icon, Notice, PageHeader, StatCard, StatusBadge, StatusIcon, Toggle } from '../components/ui';
 import { runsApp, siteModeLabel, siteModeSummary } from '../utils/siteMode';
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -103,6 +103,8 @@ function WebsitePanel({ bot, onRefresh }) {
     const [cfgApiPort, setCfgApiPort]       = useState(String(wc.apiPort || ""));
     const [cfgDistFolder, setCfgDistFolder] = useState(wc.distFolder || "");
     const [cfgBuildCmd, setCfgBuildCmd]     = useState(wc.buildCommand || "");
+    // nginx's per-address limits — on unless turned off (sites from before have no flag).
+    const [cfgRateLimit, setCfgRateLimit]   = useState(wc.rateLimit !== false);
     const [savingConfig, setSavingConfig]   = useState(false);
     const [configMsg, setConfigMsg]         = useState(null);
     const [urlCopied, setUrlCopied]         = useState(false);
@@ -132,6 +134,9 @@ function WebsitePanel({ bot, onRefresh }) {
             setTimeout(() => setUrlCopied(false), 2000);
         } catch {}
     };
+
+    // A static site without a domain is served by http-server, with no nginx in front.
+    const behindNginx = !(wc.mode === "static" && !wc.domain);
 
     const accessUrl = wc.sslEnabled && wc.domain
         ? `https://${wc.domain}`
@@ -163,6 +168,7 @@ function WebsitePanel({ bot, onRefresh }) {
                 // An API site serves no dist folder; the server keeps the old one.
                 distFolder: cfgMode === "api" ? undefined : (cfgDistFolder || undefined),
                 buildCommand: cfgBuildCmd,
+                rateLimit: behindNginx ? cfgRateLimit : undefined,
             });
             setConfigMsg({ type: "success", text: "Website config updated — nginx reloaded." });
             setEditingConfig(false);
@@ -178,6 +184,7 @@ function WebsitePanel({ bot, onRefresh }) {
         setCfgApiPort(String(wc.apiPort || ""));
         setCfgDistFolder(wc.distFolder || "");
         setCfgBuildCmd(wc.buildCommand || "");
+        setCfgRateLimit(wc.rateLimit !== false);
         setEditingConfig(false);
         setConfigMsg(null);
     };
@@ -233,6 +240,7 @@ function WebsitePanel({ bot, onRefresh }) {
                         wc.mode !== "api" && { label: "Dist folder", value: wc.distFolder },
                         wc.buildCommand && { label: "Build command", value: wc.buildCommand },
                         wc.domain && { label: "Domain", value: wc.domain },
+                        behindNginx && { label: "Rate limit", value: wc.rateLimit === false ? "Off" : "On" },
                     ].filter(Boolean).map(({ label, value }) => (
                         <div key={label} style={{ background: "var(--bg-input)", border: "1px solid var(--border)", borderRadius: 8, padding: "10px 14px" }}>
                             <p style={CAPTION}>{label}</p>
@@ -291,6 +299,17 @@ function WebsitePanel({ bot, onRefresh }) {
                             <p style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>Leave blank to skip build step.</p>
                         </div>
                     </div>
+                    {behindNginx && (
+                        <div>
+                            <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13 }}>
+                                <Toggle checked={cfgRateLimit} onChange={setCfgRateLimit} /> Rate limit each visitor
+                            </label>
+                            <p style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>
+                                nginx answers 429 to an address past 30 requests a second (bursts up to 300) or 128 open connections.
+                                Calls from the panel's own servers are never limited. Turn it off for a site that one outside machine calls very often.
+                            </p>
+                        </div>
+                    )}
                     <InfoMsg msg={configMsg} />
                     <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
                         <button type="button" className="btn-ghost" onClick={cancelEdit} disabled={savingConfig}>Cancel</button>

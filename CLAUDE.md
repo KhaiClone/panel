@@ -395,6 +395,12 @@ thích — re-take là "hợp thức hoá" trạng thái hiện tại.
   (bot check YouTube, 429, geo) → thử lại qua **Proxy Pool feature `download`** (lease cả lượt tải, không bao giờ
   node của chính panel); URL proxy chỉ đi qua file config 0600, không lên command line. File xong giữ 1 giờ, tải
   về bằng vé trong URL (chỉ route owner trả ra).
+- **Rate limit nginx** (2026-12-04): agent ≥ 1.16.0 (`agent/services/nginxLimits.js`) giới hạn theo IP cho vhost panel
+  (`/api/` 20 r/s burst 200; đăng nhập / xin key CLI 10/phút; `/api/health`, `/api/public/`, join 5 r/s; 64 kết nối; 429 trả
+  JSON) và **mọi site khách, kể cả site đang chạy** (30 r/s burst 300 theo IP + site, 128 kết nối) — tắt từng site ở Website →
+  Edit config → Rate limit. IP mọi node + dải WireGuard không bị tính (panel đẩy qua `POST /nginx/limits`). Vhost chỉ nhắc tới
+  zone khi zone đã qua `nginx -t` (thiếu zone = mọi reload trên node hỏng). Chỉ chống flood HTTP từ ít IP; flood tầng mạng là
+  việc của nhà cung cấp VPS. fail2ban: để sau, việc riêng cần đồng ý.
 - **WireGuard overlay:** để nguyên như hiện tại.
 
 ## 7. Kết thúc một task

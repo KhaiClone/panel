@@ -429,12 +429,15 @@ const removeBotFiles = async (bot) => {
 //  reach the node.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const nginxWriteConfig = async (bot, { mode, port, apiPort, distFolder, domain, extraConfig }) => {
+// rateLimit: false = the site is served without nginx's per-address limits
+// (agent 1.16.0+; an older agent ignores it and has no limits anyway).
+const nginxWriteConfig = async (bot, { mode, port, apiPort, distFolder, domain, extraConfig, rateLimit }) => {
     await agentCall(bot, "post", "/nginx/config", {
         data: {
             pm2Name: bot.pm2Name,
             ...target(bot),
             mode, port, apiPort, domain, extraConfig,
+            rateLimit: rateLimit !== false,
             distFolder: distFolder || "",
         },
         timeout: 30_000,

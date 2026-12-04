@@ -101,6 +101,8 @@ const applyWebsiteInfra = async (bot) => {
         distFolder: wc.distFolder,
         domain: wc.domain || null,
         extraConfig: wc.extraNginxConfig || null,
+        // Per-address limits in nginx: on unless the owner turned them off (sites from before have no flag).
+        rateLimit: wc.rateLimit !== false,
     });
 
     if (wc.mode === "static") {
@@ -1087,7 +1089,7 @@ router.put("/:id/website-config", async (req, res, next) => {
         if (bot.projectType !== "website") return res.status(400).json({ error: "Only website projects support this" });
 
         const wc = bot.websiteConfig;
-        const { mode, port, apiPort, distFolder, buildCommand, extraNginxConfig } = req.body;
+        const { mode, port, apiPort, distFolder, buildCommand, extraNginxConfig, rateLimit } = req.body;
 
         const newMode = mode || wc.mode;
         if (newMode !== wc.mode && !(APP_MODES.includes(wc.mode) && APP_MODES.includes(newMode)))
@@ -1106,7 +1108,8 @@ router.put("/:id/website-config", async (req, res, next) => {
         const newDistFolder = distFolder?.trim() || wc.distFolder || (newMode === "fullstack" ? "dist" : null);
         const newBuildCommand = buildCommand !== undefined ? (buildCommand.trim() || null) : wc.buildCommand;
         const newExtraNginx = extraNginxConfig !== undefined ? (extraNginxConfig.trim() || null) : (wc.extraNginxConfig || null);
-        const newWc = { ...wc, mode: newMode, port: newPort, apiPort: newApiPort, distFolder: newDistFolder, buildCommand: newBuildCommand, extraNginxConfig: newExtraNginx };
+        const newRateLimit = rateLimit !== undefined ? rateLimit !== false : wc.rateLimit !== false;
+        const newWc = { ...wc, mode: newMode, port: newPort, apiPort: newApiPort, distFolder: newDistFolder, buildCommand: newBuildCommand, extraNginxConfig: newExtraNginx, rateLimit: newRateLimit };
 
         if (wc.mode === "static" && !wc.domain) {
             // http-server mode: adjust UFW port if changed, then restart http-server
@@ -1128,6 +1131,7 @@ router.put("/:id/website-config", async (req, res, next) => {
                 distFolder: newDistFolder,
                 domain: wc.domain || null,
                 extraConfig: newExtraNginx,
+                rateLimit: newRateLimit,
             });
             if (wc.domain && wc.sslEnabled) {
                 await executor.nginxEnableSSL(bot, wc.domain, null);
@@ -1167,6 +1171,7 @@ router.post("/:id/domain", async (req, res, next) => {
             apiPort: wc.apiPort || null,
             distFolder: wc.distFolder,
             domain,
+            rateLimit: wc.rateLimit !== false,
         });
 
         // certbot's HTTP challenge needs 80 open; 443 serves the cert afterwards.

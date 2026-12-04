@@ -184,11 +184,14 @@ const call = (port, { method = "GET", path: p = "/", headers = {}, body } = {}) 
     });
 
     await test("the proxied panel takes uploads past nginx's 1 MB default (Messages / Webhooks files)", () => {
-        for (const certs of [new Set(), new Set(["panel.example.com"])]) {
-            const out = buildPanelSites(sites, { certs, options: true, dhparam: true });
-            // once per proxied server block: port 80 without a certificate, 443 with one
-            assert.strictEqual((out.match(/client_max_body_size 30m;/g) || []).length, 1);
-            assert.ok(/location \/ \{\s+client_max_body_size 30m;\s+proxy_pass http:\/\/127\.0\.0\.1:1975;/.test(out));
+        for (const limits of [false, true]) {
+            for (const certs of [new Set(), new Set(["panel.example.com"])]) {
+                const out = buildPanelSites(sites, { certs, options: true, dhparam: true, limits });
+                // once per proxied server block (port 80 without a certificate, 443 with one),
+                // at server level so every location of it — /api/ and the rate-limited ones — has it
+                assert.strictEqual((out.match(/client_max_body_size 30m;/g) || []).length, 1);
+                assert.ok(/server_name panel\.example\.com;[^]*?\n    client_max_body_size 30m;[^]*?\n    location \/ \{\n(        limit_req [^\n]*\n)?        proxy_pass http:\/\/127\.0\.0\.1:1975;/.test(out));
+            }
         }
     });
 

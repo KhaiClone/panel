@@ -318,6 +318,9 @@ const bootstrap = async () => {
         `Panel started — active at epoch **${panelLease.current()}** (v${require("../package.json").version}, node \`${process.env.PANEL_NODE_ID}\`)`,
     );
     startBackgroundServices();
+    // nginx rate limits on every node, and the panel's vhosts in the layout their
+    // agent renders now — after a move, the follow-up below rewrites the vhosts.
+    require("./services/nginxLimits").start({ syncPanelSites: !incoming });
 
     if (incoming) {
         panelMigration.followUp(incoming).catch((err) => console.error("[Move] Follow-up failed:", err.message));

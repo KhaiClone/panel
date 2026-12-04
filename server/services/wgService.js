@@ -103,4 +103,7 @@ async function syncMesh() {
     return results;
 }
 
-module.exports = { setupNode, pushToNode, syncMesh, _assignIp };
+/** The whole overlay as one range (nginx rate limits never count it — services/nginxLimits.js). */
+const OVERLAY_CIDR = `${SUBNET_PREFIX}0${CIDR}`;
+
+module.exports = { setupNode, pushToNode, syncMesh, _assignIp, OVERLAY_CIDR };

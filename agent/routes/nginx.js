@@ -2,6 +2,7 @@ const express = require("express");
 const path = require("path");
 const router = express.Router();
 const nginx = require("../services/nginx");
+const limits = require("../services/nginxLimits");
 const { resolveTarget } = require("../utils/paths");
 
 // pm2Name becomes part of the config filename — never allow path characters.
@@ -12,15 +13,16 @@ const validEmail = (e) => typeof e === "string" && /^[\w.+-]+@[a-zA-Z0-9.-]+$/.t
 
 /**
  * POST /nginx/config
- * body: { pm2Name, mode, port, apiPort, root, dir | absPath, distFolder, domain, extraConfig }
+ * body: { pm2Name, mode, port, apiPort, root, dir | absPath, distFolder, domain, extraConfig, rateLimit }
  * mode: "static" | "fullstack" | "api" (agent 1.14.3+; older agents serve "api"
  * as full-stack). distFolder is always relative to the project dir; the agent
  * resolves the project dir itself so panel-side absolute paths never leak onto
  * this VPS. An API site has no dist folder and ignores it.
+ * rateLimit (1.16.0+): false = no per-address limits for this site; absent = on.
  */
 router.post("/config", async (req, res, next) => {
     try {
-        const { pm2Name, mode, port, apiPort, dir, absPath, distFolder, domain, extraConfig } = req.body;
+        const { pm2Name, mode, port, apiPort, dir, absPath, distFolder, domain, extraConfig, rateLimit } = req.body;
         if (!validName(pm2Name)) return res.status(400).json({ error: "Valid pm2Name is required" });
         if (!dir && !absPath) return res.status(400).json({ error: "dir or absPath is required" });
         if (domain && !validDomain(domain)) return res.status(400).json({ error: "Invalid domain" });
@@ -37,6 +39,7 @@ router.post("/config", async (req, res, next) => {
             distFolder: distAbs,
             domain: domain || null,
             extraConfig: extraConfig || "",
+            rateLimit: rateLimit !== false,
         });
         res.json({ message: `nginx config written for ${pm2Name}` });
     } catch (err) {
@@ -140,6 +143,32 @@ router.post("/panel-sites", async (req, res, next) => {
             }
         }
         res.json(await nginx.writePanelSites(clean));
+    } catch (err) {
+        next(err);
+    }
+});
+
+/**
+ * GET /nginx/limits (1.16.0+) — the per-address rate limits on this node:
+ * { ready, error, trusted, limits, files } (services/nginxLimits.js).
+ */
+router.get("/limits", (req, res) => {
+    res.json(limits.status());
+});
+
+/**
+ * POST /nginx/limits (1.16.0+)   body: { trusted: [ip | cidr] }
+ * The addresses never limited (every node, the WireGuard overlay — the panel
+ * sends them). Rewrites the zones only when something changed, then adds the
+ * limits to site vhosts that lack them. → { ready, changed, error, patched }
+ */
+router.post("/limits", async (req, res, next) => {
+    try {
+        const { list, error } = limits.validTrusted(req.body?.trusted);
+        if (error) return res.status(400).json({ error });
+        const r = await limits.ensure({ trusted: list });
+        const p = r.ready ? await limits.patchSites() : { patched: [], error: null };
+        res.json({ ready: r.ready, changed: r.changed, error: r.error || p.error, patched: p.patched });
     } catch (err) {
         next(err);
     }

@@ -19,6 +19,8 @@
 #      rule the panel added for another node ("bot-panel: panel access")
 #    - the panel's nginx site (panel-self.conf), and the certificates named
 #      with --cert
+#    - the nginx rate limits (00-bot-panel-limits.conf + its snippet), unless a
+#      site vhost left on the machine still uses them
 #    - ~/panel, ~/lavalink, ~/.panel-node, and ~/bots / ~/sites when empty
 #    - /etc/sudoers.d/bot-panel-agent-<user>
 #
@@ -383,6 +385,20 @@ if [ -f /etc/nginx/sites-enabled/panel-self.conf ]; then
     rm -f /etc/nginx/sites-enabled/panel-self.conf
     say "nginx: removed the panel's site (panel-self.conf)"
     if nginx -t >/dev/null 2>&1; then systemctl reload nginx >/dev/null 2>&1; fi
+fi
+# The per-address rate limits (agent services/nginxLimits.js). Kept while a site
+# vhost still names them: removing the zones under it would fail nginx -t, and
+# every reload after that.
+LIMITS_ZONES=/etc/nginx/sites-enabled/00-bot-panel-limits.conf
+LIMITS_SNIPPET=/etc/nginx/snippets/bot-panel-site-limits.conf
+if [ -f "$LIMITS_ZONES" ] || [ -f "$LIMITS_SNIPPET" ]; then
+    if grep -qs 'bot-panel-site-limits\.conf\|zone=bp_\|bp_conn' /etc/nginx/sites-enabled/panel-*.conf; then
+        say "nginx: kept the rate limits — site vhosts on this machine still use them"
+    else
+        rm -f "$LIMITS_ZONES" "$LIMITS_SNIPPET"
+        say "nginx: removed the panel's rate limits"
+        if nginx -t >/dev/null 2>&1; then systemctl reload nginx >/dev/null 2>&1; fi
+    fi
 fi
 for d in "${CERTS[@]}"; do
     if [ -d "/etc/letsencrypt/live/$d" ] && command -v certbot >/dev/null 2>&1; then

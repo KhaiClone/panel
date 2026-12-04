@@ -121,6 +121,13 @@ const blocks = (conf) => conf.split(/\n(?=server \{)/).map((b) => b.trim()).filt
         );
     });
 
+    await test("rateLimit: absent (an older panel) → on, false → off", async () => {
+        written.length = 0;
+        await post({ pm2Name: "1-api", mode: "api", port: 3002, apiPort: 7149, root: "sites", dir: "1/api" });
+        await post({ pm2Name: "1-api", mode: "api", port: 3002, apiPort: 7149, root: "sites", dir: "1/api", rateLimit: false });
+        assert.deepStrictEqual(written.map((w) => w.opts.rateLimit), [true, false]);
+    });
+
     server.close();
     fs.rmSync(tmp, { recursive: true, force: true });
     if (failures) {

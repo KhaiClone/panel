@@ -66,3 +66,7 @@ require("./services/panelGateway").start();
 // pm2-logrotate in this agent's PM2, installed with defaults if missing
 // (PM2_LOGROTATE=off opts out) — PM2 logs must never fill a node's disk.
 require("./services/logrotate").ensureOnBoot();
+
+// Per-address rate limits in nginx: the zones file, then the site vhosts from
+// before them (services/nginxLimits.js). A node without nginx skips it.
+require("./services/nginxLimits").startOnBoot();

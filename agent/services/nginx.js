@@ -3,6 +3,7 @@ const util = require("util");
 const fs = require("fs");
 const path = require("path");
 const execAsync = util.promisify(exec);
+const limits = require("./nginxLimits");
 
 // nginx vhost management, owned entirely by the agent. Works both as root
 // (nothing prefixed) and as a regular user with passwordless sudo (every
@@ -30,13 +31,21 @@ const putFile = async (destPath, content) => {
 
 // ─── Config generators ────────────────────────────────────────────────────────
 
+// Every site's server block gets its rate-limit line right after server_name
+// (services/nginxLimits.js siteLine: the include, the "off" marker, or nothing
+// while the limits are not installed on the node).
+const limitLine = (opts) => {
+    const line = limits.siteLine(opts);
+    return line ? `\n${line}` : "";
+};
+
 // Static sites without domain are served by http-server (PM2), not nginx.
 // This config is only written when a domain is assigned to a static site.
-const buildStaticConfig = ({ distFolder, domain, extraConfig }) => {
+const buildStaticConfig = ({ distFolder, domain, extraConfig, ...opts }) => {
     const extra = extraConfig?.trim() ? `\n${extraConfig.trim()}\n` : "";
     return `server {
     listen 80;
-    server_name ${domain};
+    server_name ${domain};${limitLine(opts)}
     root ${distFolder};
     index index.html;
 
@@ -50,7 +59,7 @@ ${extra}
 `;
 };
 
-const buildFullstackConfig = ({ port, apiPort, distFolder, domain, extraConfig }) => {
+const buildFullstackConfig = ({ port, apiPort, distFolder, domain, extraConfig, ...opts }) => {
     const gzip = `    gzip on;
     gzip_types text/plain text/css application/json application/javascript text/xml application/xml application/xml+rss text/javascript;`;
 
@@ -58,7 +67,7 @@ const buildFullstackConfig = ({ port, apiPort, distFolder, domain, extraConfig }
         const extra = includeExtra && extraConfig?.trim() ? `\n${extraConfig.trim()}\n` : "";
         return `server {
     listen ${listenPort};
-    server_name ${serverName};
+    server_name ${serverName};${limitLine(opts)}
     root ${distFolder};
     index index.html;
 
@@ -96,12 +105,12 @@ ${gzip}
 // loops into a 500 on every path outside /api — what pokezone-api showed on
 // 2026-11-11. X-Forwarded-For/-Proto are passed so an app behind the TLS that
 // certbot adds here can tell the client and https apart.
-const buildApiConfig = ({ port, apiPort, domain, extraConfig }) => {
+const buildApiConfig = ({ port, apiPort, domain, extraConfig, ...opts }) => {
     const makeBlock = (listenPort, serverName, includeExtra = false) => {
         const extra = includeExtra && extraConfig?.trim() ? `\n${extraConfig.trim()}\n` : "";
         return `server {
     listen ${listenPort};
-    server_name ${serverName};
+    server_name ${serverName};${limitLine(opts)}
 
     location / {
         proxy_pass http://127.0.0.1:${apiPort};
@@ -141,11 +150,15 @@ const buildConfig = (opts) => {
  * Validates with `nginx -t` before reloading; restores the previous config
  * (or removes the new one) when validation fails.
  *
+ * rateLimit: false = this site is served without the per-address limits
+ * (anything else = with them, once they are installed on the node).
+ *
  * @param {string} pm2Name
- * @param {Object} opts - { mode, port, apiPort, distFolder, domain, extraConfig }
+ * @param {Object} opts - { mode, port, apiPort, distFolder, domain, extraConfig, rateLimit }
  */
 const writeConfig = async (pm2Name, opts) => {
-    const content = buildConfig(opts);
+    const limitsReady = opts.rateLimit === false ? false : await limits.readyForVhost();
+    const content = buildConfig({ ...opts, limitsReady });
 
     const destPath = configPath(pm2Name);
     let previous = null;
@@ -332,14 +345,36 @@ const hasCert = (domain) => rootFileExists(`${LE_LIVE}/${domain}/fullchain.pem`)
 // FILES_BYTES). 30 MB = those files + the multipart framing + the JSON payload.
 const PANEL_BODY_MAX = "30m";
 
+// The panel's paths when the rate limits are installed (services/nginxLimits.js
+// LIMITS). nginx picks an exact match first, then the longest prefix — no regex
+// locations here, so the order does not matter. The paths the UI and the CLI
+// poll every few seconds by design (/api/auth/login/pending, /api/auth/verify,
+// /api/cli-access/login/poll) are not exact matches: they stay under /api/.
+const PANEL_LOCATIONS = [
+    { match: "/", zone: null }, // the app and its files: open connections only
+    { match: "/api/", zone: "api" },
+    { match: "= /api/auth/login", zone: "auth" },
+    { match: "= /api/auth/discord", zone: "auth" },
+    { match: "= /api/auth/discord/start", zone: "auth" },
+    { match: "= /api/cli-access/login", zone: "auth" },
+    { match: "= /api/health", zone: "public" },
+    { match: "/api/public/", zone: "public" },
+    { match: "/api/join/", zone: "public" },
+    { match: "/api/node-removal/", zone: "public" },
+];
+
+// What a refused request gets: the shape of every other /api error, so the
+// panel's pages show the reason instead of nginx's HTML page.
+const TOO_MANY_JSON = '{"error":"Too many requests - try again in a moment"}';
+
 /**
  * Render panel-self.conf. sites: [{ domain, mode: "proxy", port } | { domain, mode: "redirect", to }]
- * ctx: { certs: Set<domain>, options: bool, dhparam: bool } — what exists on disk.
+ * ctx: { certs: Set<domain>, options: bool, dhparam: bool } — what exists on disk;
+ * limits: bool — the rate-limit zones are installed (nginxLimits.ensure).
  * Pure, so it is tested without nginx.
  */
 const buildPanelSites = (sites, ctx) => {
-    const proxy = (port) => `        client_max_body_size ${PANEL_BODY_MAX};
-        proxy_pass http://127.0.0.1:${port};
+    const proxy = (port) => `        proxy_pass http://127.0.0.1:${port};
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection 'upgrade';
@@ -349,7 +384,51 @@ const buildPanelSites = (sites, ctx) => {
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_read_timeout 3600s;
         proxy_cache_bypass $http_upgrade;`;
-    const body = (s) => (s.mode === "proxy" ? proxy(s.port) : `        return 302 ${s.to}$request_uri;`);
+
+    // Everything after a server's name/certificate lines.
+    const body = (s) => {
+        if (s.mode !== "proxy") {
+            return `    location / {
+        return 302 ${s.to}$request_uri;
+    }`;
+        }
+        // Server level, so every location below has them. The timeouts are for
+        // the client's request only (slow-sending connections); a long answer —
+        // a log stream, the terminal — is proxy_read_timeout's.
+        const head = [
+            `    client_max_body_size ${PANEL_BODY_MAX};`,
+            "    client_header_timeout 15s;",
+            "    client_body_timeout 30s;",
+        ];
+        if (!ctx.limits) {
+            return `${head.join("\n")}
+
+    location / {
+${proxy(s.port)}
+    }`;
+        }
+        const L = limits.LIMITS;
+        head.push(
+            `    limit_conn bp_conn ${L.panelConn};`,
+            "    limit_req_status 429;",
+            "    limit_conn_status 429;",
+            "    error_page 429 = @bp_too_many;",
+        );
+        const locations = PANEL_LOCATIONS.map(({ match, zone }) => {
+            const rule = zone ? `        limit_req zone=bp_${zone} burst=${L[zone].burst} nodelay;\n` : "";
+            return `    location ${match} {
+${rule}${proxy(s.port)}
+    }`;
+        });
+        return `${head.join("\n")}
+
+${locations.join("\n\n")}
+
+    location @bp_too_many {
+        default_type application/json;
+        return 429 '${TOO_MANY_JSON}';
+    }`;
+    };
 
     return sites
         .map((s) => {
@@ -358,9 +437,7 @@ const buildPanelSites = (sites, ctx) => {
     listen 80;
     server_name ${s.domain};
 
-    location / {
 ${body(s)}
-    }
 }`;
             }
             // A location-level redirect (not a server-level return) leaves room
@@ -385,9 +462,7 @@ server {
     ssl_certificate_key ${LE_LIVE}/${s.domain}/privkey.pem;
 ${extras}
 
-    location / {
 ${body(s)}
-    }
 }`;
         })
         .join("\n\n") + "\n";
@@ -410,10 +485,14 @@ const writePanelSites = async (sites) => {
         certs,
         options: await rootFileExists(LE_OPTIONS),
         dhparam: await rootFileExists(LE_DHPARAM),
+        limits: await limits.readyForVhost(),
     });
 
     let previous = null;
     try { previous = fs.readFileSync(PANEL_CONF, "utf8"); } catch { /* none yet */ }
+    // The panel re-sends this list on every start: the same file is left alone,
+    // nginx is not reloaded for nothing.
+    if (previous === content) return { certs: [...certs] };
     await putFile(PANEL_CONF, content);
     try {
         await execAsync(`${SUDO}nginx -t`);
