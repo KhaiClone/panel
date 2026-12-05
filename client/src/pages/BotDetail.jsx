@@ -575,6 +575,17 @@ export default function BotDetail() {
                 </div>
             )}
 
+            {/* Auto-stopped by the restart-loop guard (cleared on the next Start) */}
+            {isStopped && bot.autoStopped && (
+                <div style={{ marginBottom: 20 }}>
+                    <Notice tone="danger">
+                        This project was auto-stopped after restarting {bot.autoStopped.restarts} times
+                        within {Math.round(bot.autoStopped.windowMs / 60_000)} minutes — it looks like a
+                        crash loop. Check the logs below, fix the cause, then Start it again.
+                    </Notice>
+                </div>
+            )}
+
             {/* Header */}
             <div style={{ display: "flex", alignItems: "flex-start", gap: 12, marginBottom: 20 }}>
                 <button onClick={() => navigate(backPath)} className="btn-ghost btn-icon" title="Back" style={{ marginTop: 1 }}>

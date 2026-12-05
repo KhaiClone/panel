@@ -53,6 +53,8 @@ export default function BotCard({ bot, onRefresh, selectable = false, selected =
     const msLeft = bot.expiresAt ? bot.expiresAt - Date.now() : null;
     const isOnline = bot.live?.status === "online";
     const isStopped = bot.live?.status === "stopped" || !bot.live?.status;
+    // Set by the restart-loop guard; cleared when the owner Starts/Restarts it.
+    const autoStopped = isStopped && bot.autoStopped;
     const isExpiringSoon = msLeft !== null && msLeft > 0 && msLeft < 3 * 86_400_000;
     const isExpired = msLeft !== null && msLeft <= 0;
 
@@ -153,7 +155,14 @@ export default function BotCard({ bot, onRefresh, selectable = false, selected =
                             </p>
                         </div>
 
-                        <StatusBadge tone={s.tone}>{s.label}</StatusBadge>
+                        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 4 }}>
+                            <StatusBadge tone={s.tone}>{s.label}</StatusBadge>
+                            {autoStopped && (
+                                <StatusBadge tone="danger" title={`Restarted ${autoStopped.restarts} times within ${Math.round(autoStopped.windowMs / 60_000)} min — stopped to break a crash loop.`}>
+                                    Crash loop
+                                </StatusBadge>
+                            )}
+                        </div>
                     </div>
 
                     {/* Type, node, expiry */}
@@ -186,8 +195,10 @@ export default function BotCard({ bot, onRefresh, selectable = false, selected =
                             <Meter label="RAM" value={`${ramMB} MB`} percent={ramPct} color="var(--info)" />
                         </div>
                     ) : (
-                        <div style={{ fontSize: 12, color: "var(--text-dim)", padding: "4px 0" }}>
-                            Not running
+                        <div style={{ fontSize: 12, color: autoStopped ? "var(--danger)" : "var(--text-dim)", padding: "4px 0" }}>
+                            {autoStopped
+                                ? `Auto-stopped — restarted ${autoStopped.restarts} times in ${Math.round(autoStopped.windowMs / 60_000)} min. Check the logs, then Start.`
+                                : "Not running"}
                         </div>
                     )}
 

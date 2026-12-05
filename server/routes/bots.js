@@ -12,6 +12,7 @@ const nodeReleases = require("../services/nodeReleases");
 const staleCopies = require("../services/staleCopies");
 const customerProjects = require("../services/customerProjects");
 const customerRetire = require("../services/customerRetire");
+const restartGuard = require("../services/restartGuardService");
 const { createNotification } = require("./notifications");
 
 // ─── Restart rate limiter ───────────────────────────────────────────────────
@@ -1027,6 +1028,10 @@ router.post("/:id/start", async (req, res, next) => {
             return res.status(403).json({ error: "Bot is expired. Please extend to start." });
         }
 
+        // Owner is reviving it: forget any crash-loop history and clear the mark
+        // so the restart-loop guard starts its window fresh.
+        await restartGuard.clear(bot._id);
+
         // Static website: rebuild if needed, then start via http-server or nginx
         if (bot.projectType === "website" && bot.websiteConfig?.mode === "static") {
             const wc = bot.websiteConfig;
@@ -1221,6 +1226,10 @@ router.post("/:id/restart", async (req, res, next) => {
                 error: `Bot auto-stopped: restarted ${RESTART_MAX}+ times within ${RESTART_WINDOW_MS / 1000}s to prevent a restart loop.`,
             });
         }
+
+        // Owner is reviving it: forget any crash-loop history the guard tracked
+        // and clear its mark so a new restart-loop window starts here.
+        await restartGuard.clear(bot._id);
 
         if (bot.projectType === "website" && bot.websiteConfig?.mode === "static") {
             const wc = bot.websiteConfig;

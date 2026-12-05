@@ -44,6 +44,7 @@ const panelMigration = require("./services/panelMigration");
 const expiryService = require("./services/expiryService");
 const backupService = require("./services/backupService");
 const memoryMonitorService = require("./services/memoryMonitorService");
+const restartGuardService = require("./services/restartGuardService");
 const nodeService = require("./services/nodeService");
 const termService = require("./services/termService");
 const samplerService = require("./services/samplerService");
@@ -225,6 +226,8 @@ const startBackgroundServices = () => {
     expiryService.start();
     backupService.start();
     memoryMonitorService.start();
+    // Stops a project PM2 keeps restarting on its own (a crash loop).
+    restartGuardService.start();
     nodeService.startHealthPolling();
     samplerService.start();
     // Rotates registered rotating proxies while they are idle; never mid-run.
