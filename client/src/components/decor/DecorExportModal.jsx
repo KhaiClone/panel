@@ -48,11 +48,7 @@ function Option({ label, hint, children }) {
     );
 }
 
-/**
- * section: { key, cat, items } as the page groups it (+ optional `fileName`, `intro` for the
- * Upcoming tab); saleOf(decor) → { on, from } — and for upcoming decor also { discord, nitro,
- * opensOn, open } (exportImage.js).
- */
+/** section: { key, cat, items } as the page groups it; saleOf(decor) → { on, from }. */
 export default function DecorExportModal({ section, saleOf, onClose }) {
     const [columns, setColumns] = useState(5);
     const [scale, setScale] = useState(2);
@@ -79,7 +75,7 @@ export default function DecorExportModal({ section, saleOf, onClose }) {
     const entries = useMemo(() => (skipOff ? all.filter((e) => e.on) : all), [all, skipOff]);
     const offCount = all.length - all.filter((e) => e.on).length;
     const noPrice = entries.filter((e) => e.on && !e.from).length;
-    const baseName = section.fileName || (isOther ? "other-decors" : slug(section.cat.name));
+    const baseName = isOther ? "other-decors" : slug(section.cat.name);
     const ext = format === "jpeg" ? "jpg" : "png";
     const fileName = (i) => (state.images.length > 1 ? `${baseName}-${i + 1}.${ext}` : `${baseName}.${ext}`);
 
@@ -166,7 +162,7 @@ export default function DecorExportModal({ section, saleOf, onClose }) {
         <Modal title={`Export image — ${title}`} onClose={onClose} width={860}>
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
                 <p style={{ fontSize: 12, color: "var(--text-muted)", margin: 0 }}>
-                    {section.intro || <>The theme as the decor site shows it, drawn at full sharpness — no zooming out. Uses the {fmtNum(all.length)} decor shown in this section, so the page&apos;s filters apply.</>}
+                    The theme as the decor site shows it, drawn at full sharpness — no zooming out. Uses the {fmtNum(all.length)} decor shown in this section, so the page&apos;s filters apply.
                 </p>
 
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14 }}>

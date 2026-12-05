@@ -259,7 +259,7 @@ thích — re-take là "hợp thức hoá" trạng thái hiện tại.
 - Heredoc qua Bash tool làm hỏng `\r\n`, `\x1b` trong chuỗi → dùng Edit/Write hoặc file script. `/tmp`
   của Git Bash khác Python Windows → dùng thư mục scratchpad.
 - **Một token user cho hai bot:** `TOKEN` của ArnTo-SelfBot = `SELF_BOT_TOKEN` của ArnTo-assistant (gọi shop Discord:
-  /decor-load, /decor-import, Import decor trên panel, `decor.upcoming`). Token chết = SelfBot offline (mọi lệnh `$`: `$d`,
+  /decor-load, /decor-import, Import decor trên panel). Token chết = SelfBot offline (mọi lệnh `$`: `$d`,
   `$m`/`$mn`/`$n`, `$on`, `$rq`, `$wh`) **và** các lệnh shop của assistant 401. Ngày 2026-12-02 Discord thu hồi token này sau
   khi nó được dùng thêm từ máy dev (IP khác) + gọi storefront → **không bao giờ dùng token user của production từ máy local**;
   cần thử thì hỏi trước hoặc chạy qua bot trên VPS của nó. Đổi token = sửa `.env` của CẢ HAI rồi restart cả hai.
@@ -316,13 +316,6 @@ thích — re-take là "hợp thức hoá" trạng thái hiện tại.
   khoá = giá Discord Nitro của từng deco × số lượng (`gift-bundle-set`, vd `66000x2`, `66000x1+99000x1`),
   mỗi tổ hợp một giá — KHÔNG theo tổng giá bán gift lẻ nữa (đổi giá lẻ từng làm bundle mất giá). Panel và
   `/decor-find` của assistant phải dựng khoá giống hệt nhau; deploy panel TRƯỚC assistant.
-- **Deco sắp ra mắt** (2026-12-02): món Discord đã xếp vào theme shop nhưng chưa mở (vd 12 Days of Discord) — chỉ thấy qua
-  endpoint storefront bằng session user, nên assistant lấy (bus `decor.upcoming`), panel giữ ở kv `__decor.upcoming` +
-  tab Decors → Upcoming, decor-site có mục "Sắp ra mắt" (route public `/api/public/decors/upcoming` + `data/upcoming.json`).
-  Discord không đánh dấu theme hết hạn → theme **tự hiện chỉ khi mới** (snowflake ≤ 60 ngày) và còn cửa khóa, chủ ẩn/hiện
-  từng theme; ngày mở = **ngày đầu chủ đặt + mỗi cửa 1 ngày** theo thứ tự cửa (giờ VN), chưa đặt = "Chưa rõ ngày"; món đã mở
-  **ở lại tới khi cả theme mở hết**. Giá hiển thị = giá gốc Discord (thường + Nitro), không phải giá shop. **Chỉ lấy khi bấm
-  Refresh** — không job tự chạy (người dùng bỏ cùng ngày, sau khi token selfbot bị Discord thu hồi; xem mục 5).
 - **Ticket menus:** quản cả dịch vụ + sản phẩm; owner = project import đầu tiên; `/menu` thay lệnh cũ.
 - **Stock:** /kho trên ArnTo-assistant quản mọi thứ trừ TẠO loại sản phẩm (chỉ panel).
 - **Supporters / CTV:** Supporter = role của bot (/supporter-*); Staff = owner trao tay. CTV trả theo

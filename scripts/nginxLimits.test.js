@@ -58,7 +58,6 @@ stub("services/decorService", {
         return [{ id: "theme" }];
     },
 });
-stub("services/decorUpcoming", { publicList: () => [] });
 
 const limits = require("../server/services/nginxLimits");
 const { OVERLAY_CIDR } = require("../server/services/wgService");

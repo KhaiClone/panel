@@ -2,7 +2,6 @@ const express = require("express");
 const router = express.Router();
 const decorService = require("../services/decorService");
 const decorImageProxy = require("../services/decorImageProxy");
-const decorUpcoming = require("../services/decorUpcoming");
 
 // Mounted behind authMiddleware (see index.js). The data is shared data owned by
 // ArnTo-assistant and kept on the panel (services/decorService.js).
@@ -109,37 +108,6 @@ router.post("/import", async (req, res, next) => {
     try {
         res.status(201).json(await decorService.importDecor(req.body));
     } catch (err) {
-        next(err);
-    }
-});
-
-// ── Upcoming decor (services/decorUpcoming.js) ───────────────────────────────
-
-/** GET /api/decors/upcoming — themes with locked doors, the owner's settings, fetch status */
-router.get("/upcoming", (req, res, next) => {
-    try {
-        res.json(decorUpcoming.list());
-    } catch (err) {
-        next(err);
-    }
-});
-
-/** POST /api/decors/upcoming/refresh — ask the decor bot for the shop's locked doors now */
-router.post("/upcoming/refresh", async (req, res, next) => {
-    try {
-        res.json(await decorUpcoming.refresh());
-    } catch (err) {
-        if (err.status) return res.status(err.status).json({ error: err.message });
-        next(err);
-    }
-});
-
-/** PUT /api/decors/upcoming/themes/:id — { show: true | false | null (auto), firstDay: "YYYY-MM-DD" | null } */
-router.put("/upcoming/themes/:id", (req, res, next) => {
-    try {
-        res.json(decorUpcoming.setTheme(req.params.id, req.body || {}));
-    } catch (err) {
-        if (err.status) return res.status(err.status).json({ error: err.message });
         next(err);
     }
 });
