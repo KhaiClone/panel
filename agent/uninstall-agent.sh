@@ -31,7 +31,8 @@
 #                     key:" entry in ~/.ssh/config), their config entries, and
 #                     the panel's git identity
 #    --keep-firewall  the 80/443 rules when the setup added those, and UFW is
-#                     turned off again if the setup is what turned it on
+#                     turned off again if the setup is what turned it on —
+#                     fail2ban too, stopped and disabled again
 #    --keep-packages  packages: exactly those apt's history.log shows the setup
 #                     NEWLY installed (nginx, certbot, WireGuard, fail2ban, Java, Chrome,
 #                     Node.js and their dependencies…), the global PM2 it
@@ -354,6 +355,11 @@ if command -v ufw >/dev/null 2>&1; then
             fi
         fi
     fi
+fi
+# fail2ban stopped and disabled again if the setup started it (recorded by the
+# setup; a setup from before that record left no answer, so it stays on).
+if [ "$KEEP_FIREWALL" != "yes" ] && [ "$(state FAIL2BAN_WAS_ACTIVE)" = "no" ] && systemctl is-active --quiet fail2ban 2>/dev/null; then
+    systemctl disable --now fail2ban >/dev/null 2>&1 && say "fail2ban: stopped and disabled again (the setup started it)"
 fi
 report running
 

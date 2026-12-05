@@ -105,6 +105,11 @@ if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: a
 else
     remember UFW_WAS_ACTIVE no
 fi
+if systemctl is-active --quiet fail2ban 2>/dev/null; then
+    remember FAIL2BAN_WAS_ACTIVE yes
+else
+    remember FAIL2BAN_WAS_ACTIVE no
+fi
 
 # 1. Base packages ────────────────────────────────────────────────────────────
 export DEBIAN_FRONTEND=noninteractive
@@ -113,6 +118,12 @@ apt-get update -y
 # fail2ban: the agent adds a jail of its own for addresses the nginx rate limits
 # keep refusing (agent/services/fail2ban.js); Ubuntu's sshd jail comes with it.
 apt-get install -y curl git ufw ca-certificates nginx certbot python3-certbot-nginx python3-venv python3-pip wireguard-tools build-essential fail2ban
+# Ubuntu 22.04's package leaves fail2ban disabled and stopped (found 2026-12-05 on
+# a node that got it by hand): the agent's jail needs it running, now and after
+# every reboot. An already running fail2ban is not restarted. Not fatal: on a
+# machine whose own fail2ban config is broken it stays as it was, and the node's
+# page says why the jail is missing.
+systemctl enable --now fail2ban || echo "[setup] WARNING: could not start fail2ban — check its config with: sudo fail2ban-client -t"
 # Lavalink needs Java 17+. Not fatal: the node works without it, and the
 # Lavalink page shows what is missing.
 apt-get install -y openjdk-17-jre-headless || echo "[setup] WARNING: could not install Java 17 — Lavalink will not run until it is installed"
