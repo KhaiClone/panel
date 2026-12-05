@@ -78,6 +78,11 @@ function Created({ id }) {
     );
 }
 
+// A picture Discord's CDN no longer serves (a removed banner or decoration) shows nothing, not a broken icon.
+const hideBroken = (e) => {
+    e.currentTarget.style.display = "none";
+};
+
 function UserCard({ u }) {
     return (
         <Card
@@ -88,9 +93,14 @@ function UserCard({ u }) {
                 </a>
             }
         >
-            {(u.bannerUrl || u.accentColor) && (
-                <div style={{ height: 110, borderRadius: 8, background: u.bannerUrl ? `center / cover no-repeat url(${u.bannerUrl})` : u.accentColor }} />
-            )}
+            {/* The whole banner at its own ratio (Discord crops them to 5:2 at upload). A fixed-height
+                box with background-size: cover cut most of it off on a wide card. */}
+            {u.bannerUrl ? (
+                <img src={u.bannerUrl} alt="" onError={hideBroken}
+                    style={{ display: "block", width: "100%", maxWidth: 680, height: "auto", borderRadius: 8, background: u.accentColor || "var(--bg-surface)" }} />
+            ) : u.accentColor ? (
+                <div style={{ width: "100%", maxWidth: 680, height: 60, borderRadius: 8, background: u.accentColor }} />
+            ) : null}
             <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
                 <div style={{ position: "relative", width: 80, height: 80, flexShrink: 0 }}>
                     <img src={u.avatarUrl} alt="" width={80} height={80} style={{ width: 80, height: 80, borderRadius: "50%", objectFit: "cover", background: "var(--bg-surface)" }} />
@@ -98,7 +108,7 @@ function UserCard({ u }) {
                         // As Discord draws it: 1.2× the avatar, centred on it. maxWidth: none — Tailwind's
                         // base gives every img max-width: 100%, which squeezed it to the 80px box and
                         // left it off-centre.
-                        <img src={u.decorationUrl} alt="" width={96} height={96}
+                        <img src={u.decorationUrl} alt="" width={96} height={96} onError={hideBroken}
                             style={{ position: "absolute", width: 96, height: 96, maxWidth: "none", left: -8, top: -8, pointerEvents: "none" }} />
                     )}
                 </div>

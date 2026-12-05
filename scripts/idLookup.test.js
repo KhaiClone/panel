@@ -156,7 +156,7 @@ const rejects = async (fn, status, re) => {
         assert.strictEqual(u.globalName, "Khách Hàng");
         assert.strictEqual(u.discriminator, null);
         assert.match(u.avatarUrl, /avatars\/\d+\/a_abc\.gif\?size=256$/);
-        assert.match(u.bannerUrl, /banners\/\d+\/def\.png/);
+        assert.match(u.bannerUrl, /banners\/\d+\/def\.png\?size=1024$/);
         assert.strictEqual(u.accentColor, "#0000ff");
         assert.match(u.decorationUrl, /avatar-decoration-presets\/a_deco\.png/);
         assert.deepStrictEqual(u.serverTag.tag, "ARNT");

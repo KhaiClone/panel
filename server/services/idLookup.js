@@ -80,7 +80,8 @@ const shapeUser = (u) => {
         bot: !!u.bot,
         system: !!u.system,
         avatarUrl: u.avatar ? `${CDN}/avatars/${u.id}/${u.avatar}.${animated(u.avatar)}?size=256` : `${CDN}/embed/avatars/${defaultIndex}.png`,
-        bannerUrl: u.banner ? `${CDN}/banners/${u.id}/${u.banner}.${animated(u.banner)}?size=600` : null,
+        // 1024 wide: sharp at the page's 680px on a high-density screen.
+        bannerUrl: u.banner ? `${CDN}/banners/${u.id}/${u.banner}.${animated(u.banner)}?size=1024` : null,
         accentColor: Number.isInteger(u.accent_color) ? `#${u.accent_color.toString(16).padStart(6, "0")}` : null,
         decorationUrl: u.avatar_decoration_data?.asset ? `${CDN}/avatar-decoration-presets/${u.avatar_decoration_data.asset}.png?size=160&passthrough=true` : null,
         serverTag: tag
