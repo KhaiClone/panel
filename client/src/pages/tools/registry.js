@@ -26,6 +26,7 @@
 
 import { lazy } from "react";
 import { CODECS } from "./codecs";
+import { DEVTOOLS_SCRIPTS } from "./devtoolsScripts";
 
 export const TOOLS = [
     {
@@ -84,6 +85,21 @@ export const TOOLS = [
         icon: "user",
         keywords: ["discord", "id", "snowflake", "user", "account", "account age", "server", "guild", "channel", "lookup", "tra id", "kiem tra acc", "ngay tao", "tuoi acc"],
         component: lazy(() => import("./DiscordIdLookup")),
+    },
+    {
+        id: "discord-devtools",
+        title: "Discord DevTools scripts",
+        description: "Ready-to-paste Console scripts for Discord DevTools: Game Variety, HypeSquad and Quests.",
+        icon: "terminal",
+        keywords: ["discord", "devtools", "console", "script", "game variety", "hypesquad", "quest", "badge", "science", "bravery", "brilliance", "balance", "universalist"],
+        variants: DEVTOOLS_SCRIPTS.map((s) => ({
+            id: s.id,
+            title: `${s.name} script`,
+            description: s.description,
+            keywords: [...s.keywords, "devtools", "console", "script"],
+            to: `/tools/discord-devtools?s=${s.id}`,
+        })),
+        component: lazy(() => import("./DiscordDevtools")),
     },
 ];
 
