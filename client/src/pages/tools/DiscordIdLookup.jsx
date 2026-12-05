@@ -95,7 +95,11 @@ function UserCard({ u }) {
                 <div style={{ position: "relative", width: 80, height: 80, flexShrink: 0 }}>
                     <img src={u.avatarUrl} alt="" width={80} height={80} style={{ width: 80, height: 80, borderRadius: "50%", objectFit: "cover", background: "var(--bg-surface)" }} />
                     {u.decorationUrl && (
-                        <img src={u.decorationUrl} alt="" style={{ position: "absolute", width: 96, height: 96, left: -8, top: -8, pointerEvents: "none" }} />
+                        // As Discord draws it: 1.2× the avatar, centred on it. maxWidth: none — Tailwind's
+                        // base gives every img max-width: 100%, which squeezed it to the 80px box and
+                        // left it off-centre.
+                        <img src={u.decorationUrl} alt="" width={96} height={96}
+                            style={{ position: "absolute", width: 96, height: 96, maxWidth: "none", left: -8, top: -8, pointerEvents: "none" }} />
                     )}
                 </div>
                 <div style={{ minWidth: 0, flex: 1 }}>
