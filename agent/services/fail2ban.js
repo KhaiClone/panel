@@ -71,19 +71,53 @@ datepattern = {^LN-BEG}
 `;
 
 /**
+ * Whether this machine's fail2ban sets ignoreip in [DEFAULT] — the only thing
+ * %(known/ignoreip)s can fall back to in our jail. `texts` = the jail files
+ * fail2ban reads (null for one the agent cannot read).
+ *
+ * Without it the reference is not left empty: fail2ban refuses the WHOLE
+ * configuration ("Bad value substitution … interpolation key 'known/ignoreip'
+ * which is not a valid option name"). A stock install has ignoreip only
+ * commented out in jail.conf — two of three nodes on 2026-12-05 (0.11.2 and
+ * 1.0.2), where the agent's first jail was refused; the third had an admin
+ * [DEFAULT] list. Read again at every push, so a list the admin adds later is
+ * kept, and one taken away later cannot leave a reference that stops fail2ban
+ * at its next start. An unreadable file counts as none: a jail without the
+ * admin's list still loads, one with a broken reference would not.
+ */
+const setsDefaultIgnore = (texts = []) => {
+    for (const text of texts) {
+        let section = null;
+        for (const line of String(text || "").split("\n")) {
+            const head = /^\s*\[([^\]]+)\]/.exec(line);
+            if (head) section = head[1];
+            // An option, not a comment (# or ;); names are case-insensitive to fail2ban.
+            else if (section === "DEFAULT" && /^\s*ignoreip\s*[=:]/i.test(line)) return true;
+        }
+    }
+    return false;
+};
+
+/**
  * The jail. `trusted` = what the panel sent for nginx (every node, the
  * WireGuard overlay) — the limits never count those, so they cannot be banned
- * anyway; listed again in case the two ever drift. known/ignoreip keeps
- * whatever the machine's own config already ignores.
+ * anyway; listed again in case the two ever drift. With `keepDefaultIgnore`
+ * (setsDefaultIgnore), known/ignoreip keeps what the machine's own config
+ * already ignores.
  */
-const renderJail = (trusted = []) => {
-    const ignore = ["%(known/ignoreip)s", "127.0.0.1/8", "::1", ...trusted.filter((t) => t !== "127.0.0.1/8" && t !== "::1")];
+const renderJail = (trusted = [], keepDefaultIgnore = false) => {
+    const own = ["127.0.0.1/8", "::1", ...trusted.filter((t) => t !== "127.0.0.1/8" && t !== "::1")];
+    const ignore = keepDefaultIgnore ? ["%(known/ignoreip)s", ...own] : own;
+    // Worded as agent 1.17.0 wrote it when the list is kept: a node that already
+    // runs the jail gets the same file, not a reload.
+    const never = keepDefaultIgnore
+        ? "# blocked by this jail. Never banned: what this machine's fail2ban already ignores, loopback,\n# every node of the panel and the WireGuard overlay."
+        : "# blocked by this jail. Never banned: loopback, every node of the panel and the WireGuard overlay\n# (this machine's fail2ban sets no [DEFAULT] ignoreip to keep).";
     return `${HEADER}
 #
 # An address the nginx rate limits refuse ${POLICY.maxretry} times within ${POLICY.findtime} is shut out of ports
 # 80/443 for ${POLICY.bantime}; again, longer each time, up to ${POLICY.maxtime}. SSH and the agent port are never
-# blocked by this jail. Never banned: what this machine's fail2ban already ignores, loopback,
-# every node of the panel and the WireGuard overlay.
+${never}
 [${JAIL}]
 enabled = true
 filter = ${JAIL}
@@ -195,6 +229,22 @@ const io = {
         }
     },
     removeFile: (file) => execAsync(`${SUDO}rm -f "${file}"`).catch(() => {}),
+
+    configDir: "/etc/fail2ban",
+    /** The jail files fail2ban reads, in its order, ours left out → their text (null: unreadable). */
+    jailConfigs: () => {
+        const dir = io.configDir;
+        const inJailD = (ext) => {
+            try {
+                return fs.readdirSync(`${dir}/jail.d`).filter((f) => f.endsWith(ext)).sort().map((f) => `${dir}/jail.d/${f}`);
+            } catch {
+                return [];
+            }
+        };
+        return [`${dir}/jail.conf`, ...inJailD(".conf"), `${dir}/jail.local`, ...inJailD(".local")]
+            .filter((f) => f !== io.jailFile)
+            .map((f) => readOr(f));
+    },
 };
 
 /** true when the server answers, false when it is not running; throws a sudo problem. */
@@ -267,7 +317,7 @@ const ensure = ({ trusted } = {}) =>
             return remember({ ...base, error: err.message });
         }
 
-        const want = { jail: renderJail(list), filter: renderFilter() };
+        const want = { jail: renderJail(list, setsDefaultIgnore(io.jailConfigs())), filter: renderFilter() };
         const had = { jail: readOr(io.jailFile), filter: readOr(io.filterFile) };
         const same = had.jail === want.jail && had.filter === want.filter;
         if (same && before) return remember({ ...base, running, active: true, error: null });
@@ -375,6 +425,7 @@ module.exports = {
     FAILREGEX,
     renderFilter,
     renderJail,
+    setsDefaultIgnore,
     parseJailStatus,
     parseBanList,
     ensure,

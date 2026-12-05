@@ -10,8 +10,10 @@
  * Covered:
  *   - the filter catches nginx's lines for the agent's zones (bp_*) only, both
  *     requests and connections, and takes the client address from them
- *   - the jail: ports 80/443 only, the machine's own ignore list kept, the
- *     panel's exempt list added, deterministic
+ *   - the jail: ports 80/443 only, the machine's own ignore list kept only
+ *     when its config sets one ([DEFAULT] ignoreip — on a stock fail2ban the
+ *     reference made it refuse the whole config, 2026-12-05), the panel's
+ *     exempt list added, deterministic, the same file agent 1.17.0 wrote
  *   - fail2ban-client's status and ban list parsed (local times)
  *   - ensure(): skips without fail2ban; writes, tests and reloads only its own
  *     jail; an unchanged jail is not reloaded; a jail fail2ban refuses is rolled
@@ -90,13 +92,53 @@ const hostOf = (line) => filterRe.exec(line.replace(/^\d{4}\/\d\d\/\d\d \d\d:\d\
             { enabled: "true", filter: "bot-panel-limit", port: "http,https", logpath: "/var/log/nginx/error.log", backend: "auto", maxretry: "50", findtime: "1m", bantime: "1h", inc: "true", max: "1d" },
         );
         assert.ok(!/^banaction/m.test(s), "the machine's own ban action is kept");
-        assert.strictEqual(kv.ignoreip, "%(known/ignoreip)s 127.0.0.1/8 ::1 10.88.0.0/24 198.51.100.4");
+        assert.strictEqual(kv.ignoreip, "127.0.0.1/8 ::1 10.88.0.0/24 198.51.100.4");
+        assert.ok(!s.includes("%"), "a stock fail2ban has no [DEFAULT] ignoreip for known/ to fall back to");
+        assert.match(f2b.renderJail(["10.88.0.0/24"], true), /^ignoreip = %\(known\/ignoreip\)s 127\.0\.0\.1\/8 ::1 10\.88\.0\.0\/24$/m);
     });
 
     await test("deterministic; loopback not listed twice", () => {
         assert.strictEqual(f2b.renderJail(["198.51.100.4"]), f2b.renderJail(["198.51.100.4"]));
-        assert.ok(f2b.renderJail(["::1", "127.0.0.1/8"]).includes("ignoreip = %(known/ignoreip)s 127.0.0.1/8 ::1\n"));
-        assert.strictEqual(f2b.renderJail().split("%").length - 1, 1, "only %(known/ignoreip)s");
+        assert.ok(f2b.renderJail(["::1", "127.0.0.1/8"]).includes("ignoreip = 127.0.0.1/8 ::1\n"));
+        assert.ok(f2b.renderJail(["::1", "127.0.0.1/8"], true).includes("ignoreip = %(known/ignoreip)s 127.0.0.1/8 ::1\n"));
+        assert.strictEqual(f2b.renderJail([], true).split("%").length - 1, 1, "only %(known/ignoreip)s");
+    });
+
+    await test("with the admin's list kept: byte for byte the file agent 1.17.0 wrote (no reload after the update)", () => {
+        const v1170 = "# Written by the bot-panel agent (agent/services/fail2ban.js). Edits here are overwritten.\n#\n# An address the nginx rate limits refuse 50 times within 1m is shut out of ports\n# 80/443 for 1h; again, longer each time, up to 1d. SSH and the agent port are never\n# blocked by this jail. Never banned: what this machine's fail2ban already ignores, loopback,\n# every node of the panel and the WireGuard overlay.\n[bot-panel-limit]\nenabled = true\nfilter = bot-panel-limit\nlogpath = /var/log/nginx/error.log\nbackend = auto\nport = http,https\nmaxretry = 50\nfindtime = 1m\nbantime = 1h\nbantime.increment = true\nbantime.maxtime = 1d\nignoreip = %(known/ignoreip)s 127.0.0.1/8 ::1 10.88.0.0/24 198.51.100.4\n";
+        assert.strictEqual(f2b.renderJail(["10.88.0.0/24", "198.51.100.4"], true), v1170);
+    });
+
+    // Ubuntu's jail.conf (0.11.2 and 1.0.2): the list is there only as a comment.
+    const STOCK = "[INCLUDES]\nbefore = paths-debian.conf\n\n[DEFAULT]\n#\n# \"ignoreself\" specifies whether the local resp. own IP addresses should be ignored\n#ignoreself = true\n#ignoreip = 127.0.0.1/8 ::1\nignorecommand =\nbantime  = 10m\n\n[sshd]\nport    = ssh\n";
+    const DEBIAN = "[sshd]\nbackend = systemd\nenabled = true\n";
+
+    await test("[DEFAULT] ignoreip: found only as an option of [DEFAULT], in any of the files", () => {
+        assert.strictEqual(f2b.setsDefaultIgnore([STOCK, DEBIAN]), false, "stock: commented out only");
+        assert.strictEqual(f2b.setsDefaultIgnore([STOCK, DEBIAN, "[DEFAULT]\nignoreip = 127.0.0.1/8 ::1 192.0.2.10\n"]), true, "an admin file");
+        assert.strictEqual(f2b.setsDefaultIgnore([STOCK, null, "[DEFAULT]\nIgnoreIP: 192.0.2.10\n"]), true, "case and ':' as fail2ban reads them; unreadable file skipped");
+        assert.strictEqual(f2b.setsDefaultIgnore([STOCK, "[sshd]\nignoreip = 192.0.2.10\n"]), false, "one jail's own list is not known/ to ours");
+        assert.strictEqual(f2b.setsDefaultIgnore(["[DEFAULT]\n; ignoreip = 192.0.2.10\n# ignoreip = 192.0.2.11\n"]), false, "comments");
+        assert.strictEqual(f2b.setsDefaultIgnore(["[sshd]\nenabled = true\n[DEFAULT]\nignoreip =\n"]), true, "a later [DEFAULT], even empty");
+        assert.strictEqual(f2b.setsDefaultIgnore(["ignoreip = 192.0.2.10\n"]), false, "no section (fail2ban refuses such a file anyway)");
+        assert.strictEqual(f2b.setsDefaultIgnore([]), false);
+    });
+
+    await test("the files read: jail.conf, jail.d/*.conf, jail.local, jail.d/*.local — never ours, nor other names", () => {
+        const cfg = path.join(tmp, "cfg");
+        fs.mkdirSync(path.join(cfg, "jail.d"), { recursive: true });
+        fs.writeFileSync(path.join(cfg, "jail.conf"), "jail.conf");
+        fs.writeFileSync(path.join(cfg, "jail.local"), "jail.local");
+        for (const f of ["defaults-debian.conf", "99-admin.conf", "bot-panel.conf", "z.local", "old.conf.bak"]) fs.writeFileSync(path.join(cfg, "jail.d", f), f);
+        const io = f2b._io;
+        const keep = { configDir: io.configDir, jailFile: io.jailFile };
+        io.configDir = cfg;
+        io.jailFile = `${cfg}/jail.d/bot-panel.conf`;
+        try {
+            assert.deepStrictEqual(io.jailConfigs(), ["jail.conf", "99-admin.conf", "defaults-debian.conf", "jail.local", "z.local"]);
+        } finally {
+            Object.assign(io, keep);
+        }
     });
 
     console.log("fail2ban-client output");
@@ -159,9 +201,10 @@ const hostOf = (line) => filterRe.exec(line.replace(/^\d{4}\/\d\d\/\d\d \d\d:\d\
     let pretend;
     const reset = (over = {}) => {
         calls = [];
-        pretend = { installed: true, running: true, jailLoaded: false, testFails: null, reloadFails: null, sudo: false, banned: "", unbanned: "1", ...over };
+        pretend = { installed: true, running: true, jailLoaded: false, testFails: null, reloadFails: null, sudo: false, banned: "", unbanned: "1", configs: [STOCK, DEBIAN], ...over };
     };
     io.installed = async () => pretend.installed;
+    io.jailConfigs = () => pretend.configs;
     io.client = async (args) => {
         calls.push(args);
         if (pretend.sudo) {
@@ -291,7 +334,27 @@ const hostOf = (line) => filterRe.exec(line.replace(/^\d{4}\/\d\d\/\d\d \d\d:\d\
         fs.writeFileSync(process.env.NGINX_LIMITS_STATE_PATH, JSON.stringify({ trusted: ["10.88.0.0/24"] }));
         reset({ jailLoaded: true });
         await f2b.ensure();
-        assert.match(files().jail, /ignoreip = %\(known\/ignoreip\)s 127\.0\.0\.1\/8 ::1 10\.88\.0\.0\/24$/m);
+        assert.match(files().jail, /^ignoreip = 127\.0\.0\.1\/8 ::1 10\.88\.0\.0\/24$/m);
+    });
+
+    await test("the admin adds a [DEFAULT] list: kept from the next push on; taken away: dropped again", async () => {
+        const admin = "[DEFAULT]\nignoreip = 127.0.0.1/8 ::1 192.0.2.10\n";
+        reset({ jailLoaded: true, configs: [STOCK, DEBIAN, admin] });
+        let r = await f2b.ensure({ trusted: ["10.88.0.0/24"] });
+        assert.strictEqual(r.changed, true);
+        assert.match(files().jail, /^ignoreip = %\(known\/ignoreip\)s 127\.0\.0\.1\/8 ::1 10\.88\.0\.0\/24$/m);
+        assert.deepStrictEqual(calls, ["ping", "status bot-panel-limit", "-t", "reload --if-exists bot-panel-limit", "status bot-panel-limit"]);
+
+        reset({ jailLoaded: true, configs: [STOCK, DEBIAN, admin] });
+        r = await f2b.ensure({ trusted: ["10.88.0.0/24"] });
+        assert.strictEqual(r.changed, false, "unchanged: no reload");
+
+        // Left in place, the reference would stop fail2ban at its next start.
+        reset({ jailLoaded: true, configs: [STOCK, DEBIAN] });
+        r = await f2b.ensure({ trusted: ["10.88.0.0/24"] });
+        assert.strictEqual(r.changed, true);
+        assert.ok(!files().jail.includes("known/"));
+        assert.ok(calls.includes("reload --if-exists bot-panel-limit"));
     });
 
     await test("status: counters and bans, newest first", async () => {

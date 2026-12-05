@@ -404,7 +404,9 @@ thích — re-take là "hợp thức hoá" trạng thái hiện tại.
 - **fail2ban** (2026-12-05): agent ≥ 1.17.0 (`agent/services/fail2ban.js`) viết jail riêng `bot-panel-limit`
   (`jail.d/bot-panel.conf` + filter) chỉ bắt dòng nginx `limiting … by zone "bp_*"`: 50 lần bị từ chối trong 1 phút → chặn
   cổng **80/443** 1 giờ, tái phạm tăng dần tối đa 1 ngày (không bao giờ vĩnh viễn); không bao giờ chặn SSH / cổng agent.
-  ignoreip = `%(known/ignoreip)s` (giữ danh sách của admin máy đó) + loopback + IP mọi node + dải WireGuard. Agent chỉ
+  ignoreip = loopback + IP mọi node + dải WireGuard, thêm `%(known/ignoreip)s` (danh sách của admin máy đó) **chỉ khi**
+  cấu hình máy có `[DEFAULT] ignoreip` — fail2ban gốc không có, khi đó `known/` làm fail2ban từ chối CẢ cấu hình (lỗi của
+  1.17.0, sửa ở 1.17.1; agent đọc lại mỗi lần push nên admin thêm/bớt danh sách sau vẫn đúng). Agent chỉ
   reload jail của nó (`reload --if-exists`), chạy `fail2ban-client -t` trước, bị từ chối thì rollback; jail/ignore khác của
   máy không bao giờ bị đụng. Agent **không cài** fail2ban — `setup-agent.sh` cài và thêm `fail2ban-client` vào sudoers; node
   cũ phải cài tay (hỏi người dùng). Panel: thẻ **Blocked addresses** ở trang node (owner) + Unban; mỗi lần chặn / hết chặn
