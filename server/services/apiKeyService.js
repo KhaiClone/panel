@@ -124,4 +124,23 @@ const keyFor = async (botId) => {
     }
 };
 
-module.exports = { list, create, revoke, verify, touch, keyFor };
+/**
+ * Every active key, decrypted, as { botId, key }. The Discord bus uses it to
+ * find which project signed an event a bot pushed (discordBus.eventSource):
+ * HMAC is not reversible, so the panel tries each key rather than being told
+ * which project. A key that cannot be decrypted is skipped.
+ */
+const activeKeys = async () => {
+    const out = [];
+    for (const k of await all()) {
+        if (k.revokedAt) continue;
+        try {
+            out.push({ botId: k.botId, key: agentCrypto.decrypt(k.enc, secret()) });
+        } catch {
+            /* a key whose JWT_SECRET changed is unusable — skip it */
+        }
+    }
+    return out;
+};
+
+module.exports = { list, create, revoke, verify, touch, keyFor, activeKeys };

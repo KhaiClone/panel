@@ -275,7 +275,11 @@ const onMessage = async (msg) => {
     if (msg.channelId !== channelId() || msg.author?.id === client.user.id) return;
     if (!msg.mentions?.users?.has(client.user.id) && !String(msg.content || "").includes(`<@${client.user.id}>`)) return;
     const env = await fromMessage(msg);
-    if (!env || env.kind !== "reply" || typeof env.id !== "string") return;
+    if (!env || typeof env.id !== "string") return;
+    // A bot can push a signed event (not a reply to a command the panel sent) —
+    // see the Events section below.
+    if (env.kind === "event") return void handleEvent(msg, env).catch((e) => console.warn("[Bus] event:", e.message));
+    if (env.kind !== "reply") return;
     const r = table().prepare("SELECT * FROM bus WHERE id = ?").get(env.id);
     if (!r || r.status === "done" || r.status === "failed") return;
     let target;
@@ -296,6 +300,64 @@ const onMessage = async (msg) => {
     });
     events.emit("done", rowToPublic(table().prepare("SELECT * FROM bus WHERE id = ?").get(r.id)));
 };
+
+// ── Events a bot pushes to the panel ─────────────────────────────────────────
+// Besides replying to a command, a bot can post a `kind:"event"` envelope in the
+// bus channel to tell the panel something happened — e.g. the ArnTo-SelfBot
+// process reporting that its user token died and it is now on its fallback bot.
+// The report travels through a WEBHOOK (POST to the channel's webhook URL), so it
+// still goes out when the bot's own gateway is dead; the webhook's author id is
+// therefore meaningless and NOT trusted. Trust is the HMAC over the envelope with
+// the sending project's own key, exactly as for a reply — we try every active key
+// to learn which project signed it. Each envelope id runs once; the id is kept in
+// shared.sqlite so the 5-minute catch-up re-read (and a restart) never re-run it.
+
+const eventHandlers = new Map(); // cmd → async (body, { id, bot, msg })
+const onEvent = (cmd, fn) => eventHandlers.set(cmd, fn);
+
+const SEEN_EVENTS = "__bus.events.seen";
+const SEEN_EVENT_MS = 7 * 86_400_000;
+const eventSeen = (id) => (kvGet(SEEN_EVENTS) || []).some((e) => e.id === id);
+const markEventSeen = (id) => {
+    const now = Date.now();
+    const list = (kvGet(SEEN_EVENTS) || []).filter((e) => now - e.at < SEEN_EVENT_MS);
+    list.push({ id, at: now });
+    kvSet(SEEN_EVENTS, list);
+};
+
+/** The project whose key signed this envelope, or null (tries every active key). */
+const eventSource = async (env) => {
+    for (const { botId, key } of await apiKeys.activeKeys()) {
+        if (verify(key, env)) return await db.findOne("bots", { _id: botId });
+    }
+    return null;
+};
+
+const handleEvent = async (msg, env) => {
+    if (!env.cmd || typeof env.id !== "string") return;
+    if (eventSeen(env.id)) return;
+    const bot = await eventSource(env);
+    if (!bot) {
+        console.warn(`[Bus] Ignored an unsigned or foreign event (${String(env.cmd).slice(0, 40)})`);
+        return;
+    }
+    markEventSeen(env.id);
+    const fn = eventHandlers.get(env.cmd);
+    if (!fn) {
+        console.log(`[Bus] Event ${env.cmd} from ${bot.name} — no handler`);
+        return;
+    }
+    await fn(env.body, { id: env.id, bot, msg });
+};
+
+// Events every panel understands. panelLog is required lazily so the bus never
+// depends on the log being up. Lines are English (panel log — rule 29).
+onEvent("selfbot.down", (_body, { bot }) =>
+    require("./panelLog").add("warn", `${bot.name}'s user token is down — it has switched to its fallback bot`),
+);
+onEvent("selfbot.up", (_body, { bot }) =>
+    require("./panelLog").add("notice", `${bot.name}'s user token is back — the fallback bot has stood down`),
+);
 
 /**
  * Replies posted while this panel was restarting (or moving) are read back
@@ -552,6 +614,9 @@ module.exports = {
     fetchUser,
     discordClient,
     onButton,
+    onEvent,
+    handleEvent,
+    eventSource,
     post,
     edit,
     canPost,
