@@ -48,7 +48,17 @@ const { bankList } = require("../services/vietqrBanks");
 // ── The page ─────────────────────────────────────────────────────────────────
 
 const panel = express.Router();
-const fromPanel = { via: "panel" };
+
+// Who on the panel made the change — a staff member by their Discord tag (and
+// id), or the owner. It becomes the ledger entry's by_id / by_tag, i.e. the
+// "By" column: before this everyone showed the flat "Panel", so you could not
+// tell which staff member or the owner paid a supporter. (Same shape as
+// botMessages.actorOf; Discord-side actions keep carrying the shop's byId/byTag.)
+const fromPanel = (req) => {
+    const a = req.auth;
+    if (a?.kind === "staff") return { via: "panel", byId: a.staff.userId, byTag: a.staff.userTag || a.staff.userId };
+    return { via: "panel", byTag: "Owner" };
+};
 
 panel.get(
     "/status",
@@ -81,20 +91,20 @@ panel.get(
     }),
 );
 panel.post("/sync", handle(() => supporters.syncRoles()));
-panel.post("/", handle((req) => supporters.add(req.body || {}, fromPanel)));
+panel.post("/", handle((req) => supporters.add(req.body || {}, fromPanel(req))));
 panel.get("/:userId", handle((req) => supporters.get(req.params.userId)));
 panel.put("/:userId", handle((req) => supporters.update(req.params.userId, req.body || {})));
-panel.delete("/:userId", handle((req) => supporters.remove(req.params.userId, fromPanel)));
+panel.delete("/:userId", handle((req) => supporters.remove(req.params.userId, fromPanel(req))));
 panel.post(
     "/:userId/credit",
     handle((req) => {
         const body = req.body || {};
         // Salary comes from /done with its order; the page adds or deducts.
         if (!["add", "deduct"].includes(body.kind)) throw Object.assign(new Error("kind must be add or deduct"), { status: 400 });
-        return supporters.credit(req.params.userId, body, fromPanel);
+        return supporters.credit(req.params.userId, body, fromPanel(req));
     }),
 );
-panel.post("/:userId/payout", handle((req) => supporters.payout(req.params.userId, req.body || {}, fromPanel)));
+panel.post("/:userId/payout", handle((req) => supporters.payout(req.params.userId, req.body || {}, fromPanel(req))));
 
 // ── ArnTo-Shop ───────────────────────────────────────────────────────────────
 
@@ -117,4 +127,4 @@ external.delete("/:userId", handle((req) => supporters.remove(req.params.userId,
 external.post("/:userId/credit", handle((req) => supporters.credit(req.params.userId, req.body || {}, fromDiscord(req))));
 external.post("/:userId/payout", handle((req) => supporters.payout(req.params.userId, req.body || {}, fromDiscord(req))));
 
-module.exports = { panel, external };
+module.exports = { panel, external, _fromPanel: fromPanel };

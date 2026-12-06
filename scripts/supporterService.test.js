@@ -233,6 +233,23 @@ const discord = { via: "discord", byId: ARNTO, byTag: "arnto" };
         assert.strictEqual(s.owed, 37000);
     });
 
+    await test("panel actor: a staff member shows their tag + id, the owner shows Owner (not the flat 'Panel')", async () => {
+        const { _fromPanel } = require("../server/routes/supporters");
+        // The owner (also a CLI key, which is the owner too) → "Owner".
+        assert.deepStrictEqual(_fromPanel({ auth: { kind: "owner", username: "khai" } }), { via: "panel", byTag: "Owner" });
+        assert.deepStrictEqual(_fromPanel({ auth: { kind: "owner", cli: { name: "laptop" } } }), { via: "panel", byTag: "Owner" });
+        // Staff → their Discord tag and id; with no tag yet the id stands in.
+        assert.deepStrictEqual(_fromPanel({ auth: { kind: "staff", staff: { userId: NGHI, userTag: "nghi#1" } } }), { via: "panel", byId: NGHI, byTag: "nghi#1" });
+        assert.deepStrictEqual(_fromPanel({ auth: { kind: "staff", staff: { userId: NGHI, userTag: null } } }), { via: "panel", byId: NGHI, byTag: NGHI });
+
+        // End to end: a staff adjustment writes their tag/id into the ledger — before, it was "Panel".
+        await supporters.credit(NGHI, { kind: "add", amount: 1000 }, _fromPanel({ auth: { kind: "staff", staff: { userId: NGHI, userTag: "nghi#1" } } }));
+        const [entry] = supporters.ledger({ userId: NGHI });
+        assert.strictEqual(entry.byTag, "nghi#1");
+        assert.strictEqual(entry.byId, NGHI);
+        assert.strictEqual(entry.via, "panel");
+    });
+
     sharedStore.close?.();
     fs.rmSync(TMP, { recursive: true, force: true });
     console.log(failures ? `\n${failures} failed` : "\nall passed");
