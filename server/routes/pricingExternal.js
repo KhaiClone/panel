@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const pricingStore = require("../services/pricingStore");
+const paymentAccounts = require("../services/paymentAccountStore");
 const resellers = require("../services/resellerService");
 
 // Mounted at /api/external/pricing behind apiKeyMiddleware (x-api-key = PANEL_API_KEY).
@@ -9,10 +10,16 @@ const resellers = require("../services/resellerService");
 // ngay mà không cần restart. Không có endpoint ghi ở đây: giá chỉ đổi từ trang
 // /pricing sau khi đăng nhập panel.
 
-/** GET / — toàn bộ bảng giá */
+/**
+ * GET / — toàn bộ bảng giá, kèm `paymentAccount`: tài khoản ngân hàng đang được
+ * chọn trên panel (Pricing → Payment account) cho mọi hệ thống thu tự động.
+ * null = chưa đặt tài khoản nào → bot lùi về BANK_* trong .env. ArnTo-Auto đọc
+ * cả hai trong cùng một lần fetch (functions/pricing.js).
+ */
 router.get("/", async (req, res, next) => {
     try {
-        res.json(await pricingStore.getPricing());
+        const pricing = await pricingStore.getPricing();
+        res.json({ ...pricing, paymentAccount: await paymentAccounts.active() });
     } catch (err) {
         next(err);
     }

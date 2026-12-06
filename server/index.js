@@ -174,6 +174,7 @@ app.use("/api/decors", pageAuth("decors"), decorRoutes);
 app.use("/api/public/decors", require("./routes/decorsPublic"));
 app.use("/api/quests", pageAuth("quests"), questRoutes);
 app.use("/api/pricing", pageAuth("pricing"), pricingRoutes);
+app.use("/api/payment-accounts", authMiddleware, require("./routes/paymentAccounts"));
 app.use("/api/badges", pageAuth("badges"), badgeRoutes);
 app.use("/api/lavalink", authMiddleware, lavalinkRoutes);
 app.use("/api/stock", pageAuth("stock"), require("./routes/stock"));

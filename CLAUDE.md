@@ -407,6 +407,15 @@ thích — re-take là "hợp thức hoá" trạng thái hiện tại.
   máy không bao giờ bị đụng. Agent **không cài** fail2ban — `setup-agent.sh` cài và thêm `fail2ban-client` vào sudoers; node
   cũ phải cài tay (hỏi người dùng). Panel: thẻ **Blocked addresses** ở trang node (owner) + Unban; mỗi lần chặn / hết chặn
   = 1 dòng panel log (đọc từ lần push limits 10 phút; lần đầu sau khi panel start chỉ ghi nhận, không báo).
+- **Tài khoản nhận tiền auto** (2026-12-06): owner quản cả danh sách tài khoản ngân hàng trên panel
+  (Pricing → Payment account, owner only) và tick **một** tài khoản active dùng CHUNG cho mọi hệ thống thu
+  tự động (Auto Quest lẻ + tháng, Auto Badge, Deco Gift, Auto Panel gia hạn/nâng RAM) — không chọn riêng
+  từng hệ thống. Panel giữ danh sách (`paymentAccountStore`, key `payment_accounts`), trả tài khoản active
+  kèm trong `/api/external/pricing` (`paymentAccount`); ArnTo-Auto đọc qua `functions/pricing.js`
+  `paymentAccount()` (chung cache 60s), vẽ QR theo nó và lưu `payment.account` để embed hiện đúng. `.env`
+  BANK_* của bot là **fallback** (panel sập / chưa chọn tài khoản) và vẫn là mốc "đã cấu hình" của Deco
+  Gift — luôn giữ nó. AutoBank khớp tiền bằng mã CK, không theo tài khoản → đổi tài khoản chỉ đổi nơi QR
+  trỏ tới; kênh log VietQR phải nhận báo có của tài khoản đó. Deploy **panel trước, Auto sau**.
 - **WireGuard overlay:** để nguyên như hiện tại.
 
 ## 7. Kết thúc một task
