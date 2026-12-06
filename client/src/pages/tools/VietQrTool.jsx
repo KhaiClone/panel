@@ -3,7 +3,7 @@
 // ArnTo-Auto builds its QR) and drawn here with the qrcode package; nothing
 // leaves the browser except the bank list (GET /api/tools/vietqr/banks).
 // Rule 36: never img.vietqr.io's pictures.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
 import api from "../../api/client";
 import { Field, Icon, Notice, StatusBadge } from "../../components/ui";
@@ -13,16 +13,7 @@ import { parseAmount } from "./fx";
 import { NOTE_MAX, VietQrError, buildPayload, cleanNote, parsePayload } from "./vietqr";
 
 const MUTED = { margin: 0, fontSize: 12.5, color: "var(--text-muted)" };
-const LAST_KEY = "tools.vietqr.last";
 const QR_OPTS = { errorCorrectionLevel: "M", margin: 2, width: 512, color: { dark: "#000000", light: "#ffffff" } };
-
-const loadLast = () => {
-    try {
-        return JSON.parse(localStorage.getItem(LAST_KEY) || "null") || {};
-    } catch {
-        return {};
-    }
-};
 
 const download = (url, name) => {
     const a = document.createElement("a");
@@ -118,13 +109,13 @@ function ReadPayload({ banks, onLoad }) {
 }
 
 export default function VietQrTool() {
-    const last = useRef(loadLast()).current;
     const [banks, setBanks] = useState([]);
     const [banksError, setBanksError] = useState("");
-    const [bin, setBin] = useState(last.bin || "");
-    const [account, setAccount] = useState(last.account || "");
-    const [accountName, setAccountName] = useState(last.accountName || "");
-    const [card, setCard] = useState(!!last.card);
+    // Nothing is remembered between visits — no account sits in the browser (user, 2026-12-06).
+    const [bin, setBin] = useState("");
+    const [account, setAccount] = useState("");
+    const [accountName, setAccountName] = useState("");
+    const [card, setCard] = useState(false);
     const [amountText, setAmountText] = useState("");
     const [noteText, setNoteText] = useState("");
     const [qrUrl, setQrUrl] = useState("");
@@ -135,11 +126,6 @@ export default function VietQrTool() {
             .then(({ data }) => setBanks([...data.banks].sort((a, b) => a.code.localeCompare(b.code))))
             .catch((err) => setBanksError(err.response?.data?.error || "Could not load the bank list"));
     }, []);
-
-    // The account (not the amount or note) is remembered for next time.
-    useEffect(() => {
-        localStorage.setItem(LAST_KEY, JSON.stringify({ bin, account, accountName, card }));
-    }, [bin, account, accountName, card]);
 
     const amount = parseAmount(amountText);
     const amountBad = Number.isNaN(amount) || (amount !== null && !Number.isInteger(amount));

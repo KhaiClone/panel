@@ -381,6 +381,9 @@ thích — re-take là "hợp thức hoá" trạng thái hiện tại.
   `client/src/pages/tools/registry.js` — không thêm trang/mục sidebar riêng. Owner only (chưa có staff key).
   Trang có ô tìm kiếm theo tên/mô tả/`keywords` (từ khoá không hiển thị, được viết tiếng Việt không dấu); phần
   con của một tool (vd từng codec của Encode / Decode) khai báo trong `variants` để tìm ra riêng.
+  **Tool không lưu dữ liệu gì** (2026-12-06): không `localStorage`/`sessionStorage`, không lịch sử, không "nhớ lần trước" —
+  mỗi lần mở là trạng thái mặc định; kết quả chỉ sống trong trang đang mở. Server chỉ giữ thứ tool cần để chạy (cache tỷ
+  giá / danh sách ngân hàng, file video tải xong 1 giờ). `ToolsPage` xoá các key `tools.*` mà bản cũ đã để lại.
 - **Video downloader** (2026-12-01): yt-dlp + ffmpeg chạy **trên máy đang chạy panel** (ngoại lệ có chủ đích của
   luật 21 — không qua agent); panel tự tải bản chính thức từ GitHub (yt-dlp/yt-dlp, yt-dlp/FFmpeg-Builds), **kiểm
   sha256**, giữ ở `data/tools/` (không backup, không theo move); yt-dlp kiểm bản mới tối đa 1 lần/ngày khi có người

@@ -1,14 +1,13 @@
 // Name wheel: a spinning wheel that picks one name at random — giveaways,
 // lucky draws, who goes next. The winner is drawn first with crypto randomness
 // (./wheel.js) and the wheel is then turned to land on it, so the show cannot
-// change the odds. Everything runs in the browser; the list, the options and
-// the results are kept in localStorage.
+// change the odds. Everything runs in the browser and nothing is kept (user,
+// 2026-12-06): the list, the options and the results last as long as the page.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../../components/ui";
 import CopyButton from "./CopyButton";
 import { MAX_ENTRIES, dedupe, easeOut, parseEntries, randomInt, shuffle, sliceAt, targetRotation } from "./wheel";
 
-const STORE_KEY = "tools.wheel";
 const MUTED = { margin: 0, fontSize: 12.5, color: "var(--text-muted)" };
 const DURATIONS = [3, 5, 8, 12, 20];
 const DEFAULT_TEXT = ["Option A", "Option B", "Option C", "Option D", "Option E", "Option F"].join("\n");
@@ -21,14 +20,6 @@ const colourOf = (i, n) => {
     // The last slice touches the first: never the same colour side by side.
     if (n > 1 && i === n - 1 && c === 0) c = 1 + (i % (PALETTE.length - 1));
     return PALETTE[c];
-};
-
-const load = () => {
-    try {
-        return JSON.parse(localStorage.getItem(STORE_KEY) || "null") || {};
-    } catch {
-        return {};
-    }
 };
 
 // ── Sound: tiny WebAudio blips, no files ────────────────────────────────────
@@ -163,12 +154,11 @@ const confetti = (canvas) => {
 // ── The tool ────────────────────────────────────────────────────────────────
 
 export default function WheelTool() {
-    const saved = useRef(load()).current;
-    const [text, setText] = useState(saved.text ?? DEFAULT_TEXT);
-    const [results, setResults] = useState(Array.isArray(saved.results) ? saved.results : []);
-    const [duration, setDuration] = useState(DURATIONS.includes(saved.duration) ? saved.duration : 5);
-    const [autoRemove, setAutoRemove] = useState(!!saved.autoRemove);
-    const [sound, setSound] = useState(saved.sound !== false);
+    const [text, setText] = useState(DEFAULT_TEXT);
+    const [results, setResults] = useState([]); // this visit only
+    const [duration, setDuration] = useState(5);
+    const [autoRemove, setAutoRemove] = useState(false);
+    const [sound, setSound] = useState(true);
     const [tab, setTab] = useState("entries");
     const [spinning, setSpinning] = useState(false);
     const [winner, setWinner] = useState(null); // { name, removed }
@@ -184,10 +174,6 @@ export default function WheelTool() {
     const spinningRef = useRef(false);
     const spinRef = useRef(() => {}); // the latest spin(), for calls made after a re-render
     const lastTick = useRef(0);
-
-    useEffect(() => {
-        localStorage.setItem(STORE_KEY, JSON.stringify({ text, results: results.slice(0, 200), duration, autoRemove, sound }));
-    }, [text, results, duration, autoRemove, sound]);
 
     // The wheel fills its box, up to 640px.
     useEffect(() => {

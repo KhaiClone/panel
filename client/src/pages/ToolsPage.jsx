@@ -3,10 +3,15 @@
 //  tool on /tools, with a search over names, descriptions and keywords, and the
 //  tool itself on /tools/<id>.
 // ─────────────────────────────────────────────────────────────────────────────
-import { Suspense, useRef } from "react";
+import { Suspense, useEffect, useRef } from "react";
 import { Link, Navigate, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { EmptyState, Icon, PageHeader, SearchInput } from "../components/ui";
 import { TOOLS, searchTools, toolById } from "./tools/registry";
+
+// Tools keep nothing between visits (user, 2026-12-06). Earlier versions left
+// these in the browser — the last currency pair, the VietQR account, recent ID
+// lookups, the wheel's names and winners — so opening Tools clears them.
+const OLD_KEYS = ["tools.fx.pair", "tools.vietqr.last", "tools.discordId.history", "tools.wheel"];
 
 function ToolCard({ to, icon, title, description, parent }) {
     const location = useLocation();
@@ -56,6 +61,16 @@ export default function ToolsPage() {
     // In the URL, so going back from a tool finds the search as it was.
     const query = params.get("q") || "";
     const setQuery = (q) => setParams(q ? { q } : {}, { replace: true });
+
+    useEffect(() => {
+        for (const key of OLD_KEYS) {
+            try {
+                localStorage.removeItem(key);
+            } catch {
+                /* storage blocked: nothing to clear */
+            }
+        }
+    }, []);
 
     if (toolId) {
         const tool = toolById(toolId);

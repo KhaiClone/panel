@@ -2,7 +2,7 @@
 // at once (it is in the ID); GET /api/tools/discord-id/:id then says what it is
 // on Discord — user, bot, server, channel — through the panel's bot, and what
 // this panel knows about it (buyer, projects, reseller, supporter).
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import api from "../../api/client";
 import { Icon, Notice, StatusBadge } from "../../components/ui";
@@ -11,7 +11,6 @@ import CopyButton from "./CopyButton";
 
 const MUTED = { margin: 0, fontSize: 12.5, color: "var(--text-muted)" };
 const CAPTION = { fontSize: 12, fontWeight: 500, color: "var(--text-muted)", margin: "0 0 4px 0" };
-const HISTORY_KEY = "tools.discordId.history";
 const DISCORD_EPOCH = 1420070400000n;
 const NEW_ACCOUNT_DAYS = 30;
 
@@ -35,15 +34,6 @@ const age = (ms) => {
     const months = Math.floor((days - years * 365.25) / 30.44);
     if (!years && !months) return `${days} day${days === 1 ? "" : "s"}`;
     return [years && `${years} year${years === 1 ? "" : "s"}`, months && `${months} month${months === 1 ? "" : "s"}`].filter(Boolean).join(", ");
-};
-
-const loadHistory = () => {
-    try {
-        const h = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
-        return Array.isArray(h) ? h.slice(0, 8) : [];
-    } catch {
-        return [];
-    }
 };
 
 function Card({ title, children, right }) {
@@ -298,14 +288,10 @@ export default function DiscordIdLookup() {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const [result, setResult] = useState(null);
-    const [history, setHistory] = useState(loadHistory);
+    // No "recent lookups": tools keep nothing (user, 2026-12-06).
 
     const found = useMemo(() => idsIn(text), [text]);
     const id = picked && found.includes(picked) ? picked : found[0] || null;
-
-    useEffect(() => {
-        localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
-    }, [history]);
 
     const look = async (which = id) => {
         if (!which || busy) return;
@@ -315,8 +301,6 @@ export default function DiscordIdLookup() {
         try {
             const { data } = await api.get(`/tools/discord-id/${which}`);
             setResult(data);
-            const label = data.user ? data.user.globalName || data.user.username : data.server?.name || (data.channel?.name ? `#${data.channel.name}` : null) || data.app?.name || null;
-            setHistory((h) => [{ id: which, label }, ...h.filter((x) => x.id !== which)].slice(0, 8));
         } catch (err) {
             setError(err.response?.data?.error || "The lookup failed");
         } finally {
@@ -361,23 +345,6 @@ export default function DiscordIdLookup() {
                     </div>
                 )}
                 {text.trim() && !found.length && <p style={{ margin: 0, fontSize: 12.5, color: "var(--danger)" }}>No Discord ID in this — an ID is a number of 17–20 digits.</p>}
-                {history.length > 0 && (
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                        <span style={MUTED}>Recent:</span>
-                        {history.map((h) => (
-                            <button key={h.id} type="button" className="chip" title={h.id} onClick={() => {
-                                setText(h.id);
-                                setPicked(null);
-                                look(h.id);
-                            }}>
-                                {h.label || h.id}
-                            </button>
-                        ))}
-                        <button type="button" className="btn-ghost btn-sm" onClick={() => setHistory([])} title="Forget the recent lookups">
-                            <Icon name="x" size={12} />
-                        </button>
-                    </div>
-                )}
             </div>
 
             {id && <Created id={id} />}

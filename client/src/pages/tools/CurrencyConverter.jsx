@@ -10,7 +10,6 @@ import CopyButton from "./CopyButton";
 import { COMMON, bankQuote, convert, currencyName, minorUnits, parseAmount } from "./fx";
 
 const MUTED = { margin: 0, fontSize: 12.5, color: "var(--text-muted)" };
-const PAIR_KEY = "tools.fx.pair";
 
 const vnTime = (ms) =>
     ms ? `${new Date(ms).toLocaleString("en-GB", { timeZone: "Asia/Ho_Chi_Minh", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })} (VN time)` : "—";
@@ -104,15 +103,8 @@ export default function CurrencyConverter() {
     const [data, setData] = useState(null);
     const [error, setError] = useState("");
     const [text, setText] = useState("1");
-    const [pair, setPair] = useState(() => {
-        try {
-            const p = JSON.parse(localStorage.getItem(PAIR_KEY) || "null");
-            if (p?.from && p?.to) return p;
-        } catch {
-            /* default below */
-        }
-        return { from: "USD", to: "VND" };
-    });
+    // Tools keep nothing between visits (user, 2026-12-06): every visit starts at USD → VND.
+    const [pair, setPair] = useState({ from: "USD", to: "VND" });
 
     useEffect(() => {
         api.get("/tools/fx/rates")
@@ -123,9 +115,6 @@ export default function CurrencyConverter() {
     const setFrom = (from) => setPair((p) => ({ ...p, from }));
     const setTo = (to) => setPair((p) => ({ ...p, to }));
     const swap = () => setPair((p) => ({ from: p.to, to: p.from }));
-    useEffect(() => {
-        localStorage.setItem(PAIR_KEY, JSON.stringify(pair));
-    }, [pair]);
 
     const rates = data?.market?.rates;
     const codes = useMemo(() => (rates ? Object.keys(rates).sort() : []), [rates]);
