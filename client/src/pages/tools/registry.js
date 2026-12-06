@@ -101,6 +101,14 @@ export const TOOLS = [
         })),
         component: lazy(() => import("./DiscordDevtools")),
     },
+    {
+        id: "wheel",
+        title: "Name wheel",
+        description: "Spin a wheel of names to pick one at random — giveaways, lucky draws, who goes next.",
+        icon: "gift",
+        keywords: ["wheel", "spin", "random", "picker", "giveaway", "raffle", "lucky draw", "decide", "vong quay", "quay so", "boc tham", "may man", "chon ngau nhien"],
+        component: lazy(() => import("./WheelTool")),
+    },
 ];
 
 export const toolById = (id) => TOOLS.find((t) => t.id === id) || null;
