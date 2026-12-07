@@ -35,7 +35,29 @@ process.env.PANEL_NODE_ID = "node-panel";
 let probeScript = null;
 let jobScript = null;
 const runs = [];
+const ffmpegRuns = [];
 let wiped = 0;
+
+// Facebook's video CDN for downloads from a page source: path → { status, bytes, slow }.
+const { Response, ReadableStream } = globalThis;
+const cdnFiles = {};
+const fetched = [];
+global.fetch = async (url, opts = {}) => {
+    const u = new URL(url);
+    fetched.push({ url: String(url), ua: opts.headers?.["User-Agent"] });
+    const f = cdnFiles[u.pathname];
+    if (!f) return new Response("nope", { status: 404 });
+    if (f.status && f.status !== 200) return new Response("denied", { status: f.status });
+    if (f.slow) {
+        // Bytes that keep coming until the download is aborted.
+        const body = new ReadableStream({
+            pull: (c) => new Promise((resolve) => setTimeout(() => (opts.signal?.aborted ? c.error(Object.assign(new Error("aborted"), { name: "AbortError" })) : c.enqueue(new Uint8Array(1000)), resolve()), 20)),
+        });
+        return new Response(body, { status: 200 });
+    }
+    return new Response(Buffer.alloc(f.bytes, 7), { status: 200, headers: { "content-length": String(f.bytes) } });
+};
+const fbcdn = (p) => `https://video.fsgn2-9.fna.fbcdn.net${p}?_nc_cat=1&oh=00_x&oe=6760a1b2`;
 const bins = {
     ROOT,
     BIN: path.join(ROOT, "bin"),
@@ -43,11 +65,17 @@ const bins = {
     CACHE: path.join(ROOT, "cache"),
     TMP: path.join(ROOT, "tmp"),
     YTDLP: "yt-dlp",
+    FFMPEG: "ffmpeg",
     ensure: async () => {},
     update: async () => ({ updated: false }),
     status: () => ({ installed: true }),
     isBusy: () => false,
     run: async (file, args) => {
+        if (file === "ffmpeg") {
+            ffmpegRuns.push(args);
+            fs.writeFileSync(args[args.length - 1], "joined");
+            return { code: 0, stdout: "", stderr: "" };
+        }
         const conf = args.includes("--config-locations") ? args[args.indexOf("--config-locations") + 1] : null;
         const route = conf ? { file: conf, text: fs.readFileSync(conf, "utf8"), mode: fs.statSync(conf).mode & 0o777 } : null;
         runs.push({ args, route });
@@ -401,6 +429,70 @@ const YT = {
         assert.ok(runs[0].route);
     });
 
+    // ── Links from a page source (Facebook private posts) ────────────────────
+    await test("page source: one MP4 with sound, fetched and named", async () => {
+        cdnFiles["/v/t42/hd_n.mp4"] = { bytes: 5000 };
+        fetched.length = 0;
+        const j = await video.createDirect({ parts: [{ url: fbcdn("/v/t42/hd_n.mp4"), kind: "av" }], title: "Group clip", label: "HD MP4" });
+        assert.strictEqual(j.site, "Facebook");
+        await waitFor(() => ["done", "failed"].includes(video.get(j.id).status));
+        const d = video.get(j.id);
+        assert.strictEqual(d.status, "done", d.error);
+        assert.strictEqual(d.file.name, "Group clip (HD MP4).mp4");
+        assert.strictEqual(d.file.size, 5000);
+        assert.match(fetched[0].ua, /Mozilla/);
+        assert.ok(!JSON.stringify(video.list()).includes("fbcdn"), "the signed links are never sent back to the page");
+    });
+
+    await test("page source: picture + sound joined by ffmpeg, the parts removed", async () => {
+        cdnFiles["/v/t42/v1080_n.mp4"] = { bytes: 9000 };
+        cdnFiles["/v/t42/a_n.mp4"] = { bytes: 1000 };
+        ffmpegRuns.length = 0;
+        const j = await video.createDirect({ parts: [{ url: fbcdn("/v/t42/v1080_n.mp4"), kind: "video" }, { url: fbcdn("/v/t42/a_n.mp4"), kind: "audio" }], title: "Clip", label: "1080p with sound" });
+        await waitFor(() => ["done", "failed"].includes(video.get(j.id).status));
+        const d = video.get(j.id);
+        assert.strictEqual(d.status, "done", d.error);
+        const a = ffmpegRuns[0];
+        assert.deepStrictEqual(a.filter((x) => x === "-i").length, 2);
+        assert.match(a[a.indexOf("-i") + 1], /part0\.mp4$/);
+        assert.match(a[a.lastIndexOf("-i") + 1], /part1\.m4a$/);
+        assert.deepStrictEqual(a.slice(a.indexOf("-map"), a.indexOf("-map") + 4), ["-map", "0:v:0", "-map", "1:a:0"]);
+        assert.strictEqual(a[a.indexOf("-c") + 1], "copy", "copied, not re-encoded");
+        assert.deepStrictEqual(fs.readdirSync(path.join(bins.DOWNLOADS, j.id)), ["media.mp4"]);
+        assert.strictEqual(d.file.name, "Clip (1080p with sound).mp4");
+    });
+
+    await test("page source: only https fbcdn.net, one or a picture + sound pair", async () => {
+        const bad = async (parts, re) => rejects(() => video.createDirect({ parts }), 400, re);
+        await bad([{ url: "https://evil.example/v.mp4", kind: "av" }], /fbcdn\.net/);
+        await bad([{ url: "http://video.fbcdn.net/v.mp4", kind: "av" }], /fbcdn\.net/);
+        await bad([{ url: "https://fbcdn.net.evil.example/v.mp4", kind: "av" }], /fbcdn\.net/);
+        await bad([{ url: "https://user:pw@video.fbcdn.net/v.mp4", kind: "av" }], /fbcdn\.net/);
+        await bad([{ url: fbcdn("/a"), kind: "video" }, { url: fbcdn("/b"), kind: "video" }], /one picture and one sound/);
+        await bad([{ url: fbcdn("/a"), kind: "av" }, { url: fbcdn("/b"), kind: "av" }, { url: fbcdn("/c"), kind: "av" }], /Pick one/);
+        await bad([], /Pick one/);
+        await bad([{ url: fbcdn("/a"), kind: "exe" }], /Unknown stream kind/);
+    });
+
+    await test("page source: an expired link says to copy the page again", async () => {
+        cdnFiles["/v/t42/old_n.mp4"] = { status: 403 };
+        const j = await video.createDirect({ parts: [{ url: fbcdn("/v/t42/old_n.mp4"), kind: "av" }] });
+        await waitFor(() => video.get(j.id).status === "failed");
+        assert.match(video.get(j.id).error, /refused the link \(HTTP 403\).*copy the page source again/);
+        assert.ok(!fs.existsSync(path.join(bins.DOWNLOADS, j.id)));
+    });
+
+    await test("page source: cancel stops the transfer and deletes its folder", async () => {
+        cdnFiles["/v/t42/slow_n.mp4"] = { slow: true };
+        const j = await video.createDirect({ parts: [{ url: fbcdn("/v/t42/slow_n.mp4"), kind: "av" }] });
+        await waitFor(() => (video.get(j.id).progress?.downloaded || 0) > 0);
+        video.remove(j.id);
+        await waitFor(() => video.get(j.id).finishedAt);
+        await sleep(100);
+        assert.strictEqual(video.get(j.id).status, "cancelled");
+        assert.ok(!fs.existsSync(path.join(bins.DOWNLOADS, j.id)));
+    });
+
     // ── Routes ───────────────────────────────────────────────────────────────
     const app = express();
     app.use(express.json());
@@ -448,6 +540,9 @@ const YT = {
         assert.ok(!list.raw.toString().includes('"ticket"'), "the ticket only travels inside downloadUrl");
         const nf = await call("GET", "/api/tools/video/jobs/nope");
         assert.strictEqual(nf.status, 404);
+        const direct = await call("POST", "/api/tools/video/direct", { parts: [{ url: "https://evil.example/v.mp4", kind: "av" }] });
+        assert.strictEqual(direct.status, 400);
+        assert.match(JSON.parse(direct.raw).error, /fbcdn\.net/);
     });
 
     await test("fence: downloads are killed and data/tools is wiped", async () => {

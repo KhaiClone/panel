@@ -353,6 +353,7 @@ module.exports = {
     CACHE,
     TMP,
     YTDLP,
+    FFMPEG,
     status,
     ensure,
     update,

@@ -21,6 +21,8 @@ const fs = require("fs");
 const path = require("path");
 const net = require("net");
 const crypto = require("crypto");
+const { Readable } = require("stream");
+const { once } = require("events");
 const bins = require("./videoBinaries");
 const proxyPool = require("./proxyPool");
 const lifecycle = require("./lifecycle");
@@ -336,6 +338,7 @@ const optionsToArgs = (o, dir) => {
 
 const jobs = new Map(); // id → job (newest last)
 const children = new Map(); // id → the yt-dlp process
+const aborts = new Map(); // id → the AbortController of a direct download
 const queue = [];
 let active = 0;
 
@@ -482,14 +485,137 @@ const runOnce = (j, route) =>
         });
     });
 
+// ── Links found in a page source (Facebook posts the panel cannot open) ──────
+//
+// A private group's post is visible only to its members, so no link works for
+// yt-dlp here. The owner pastes the page source on the Tools page; the browser
+// reads the video links out of it (client/src/pages/tools/fbSource.js) — the
+// source itself, with the owner's Facebook session in it, never comes here.
+// What comes is one signed fbcdn.net link (an MP4 with sound) or two (a picture
+// stream and a sound stream, joined with ffmpeg). Nothing but https *.fbcdn.net
+// is fetched, so this cannot be used to make the panel download anything else.
+
+const DIRECT_KINDS = ["av", "video", "audio"];
+const MAX_DIRECT_BYTES = 4 * 1024 ** 3;
+const BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+
+const isFbCdn = (raw) => {
+    try {
+        const u = new URL(raw);
+        return u.protocol === "https:" && !u.username && !u.password && (u.hostname === "fbcdn.net" || u.hostname.endsWith(".fbcdn.net"));
+    } catch {
+        return false;
+    }
+};
+
+/** [{ url, kind }] as sent by the page: one stream, or one picture + one sound. */
+const checkParts = (parts) => {
+    if (!Array.isArray(parts) || !parts.length || parts.length > 2) throw _err("Pick one of the videos found in the page source");
+    const clean = parts.map((p) => ({ url: String(p?.url || ""), kind: String(p?.kind || "") }));
+    for (const p of clean) {
+        if (!DIRECT_KINDS.includes(p.kind)) throw _err("Unknown stream kind");
+        if (p.url.length > 4000 || !isFbCdn(p.url)) throw _err("Only Facebook video links (https://…fbcdn.net) can be downloaded from a page source");
+    }
+    if (clean.length === 2 && !(clean.some((p) => p.kind === "video") && clean.some((p) => p.kind === "audio"))) {
+        throw _err("Two streams must be one picture and one sound");
+    }
+    return clean;
+};
+
+/** One stream to `dest`, with progress on the job. */
+const fetchPart = async (j, url, dest, signal) => {
+    const cancelled = () => _err("Cancelled", 499, { cancelled: true });
+    let res;
+    try {
+        res = await fetch(url, { headers: { "User-Agent": BROWSER_UA, Referer: "https://www.facebook.com/" }, signal });
+    } catch (err) {
+        if (signal.aborted) throw cancelled();
+        throw _err(`Could not reach Facebook's video server (${err.message})`, 502);
+    }
+    if (res.status === 403 || res.status === 410) {
+        throw _err(`Facebook refused the link (HTTP ${res.status}). Links in a page source stop working after a few hours — copy the page source again`, 422);
+    }
+    if (!res.ok || !res.body) throw _err(`Facebook's video server answered HTTP ${res.status}`, 502);
+    const total = Number(res.headers.get("content-length")) || null;
+    if (total && total > MAX_DIRECT_BYTES) throw _err("The file is larger than 4 GB", 422);
+    j.progress = { ...j.progress, downloaded: 0, total, speed: null, eta: null };
+    const out = fs.createWriteStream(dest);
+    const t0 = Date.now();
+    let got = 0;
+    try {
+        for await (const chunk of Readable.fromWeb(res.body)) {
+            got += chunk.length;
+            if (got > MAX_DIRECT_BYTES) throw _err("The file is larger than 4 GB", 422);
+            if (!out.write(chunk)) await once(out, "drain");
+            const secs = (Date.now() - t0) / 1000;
+            const speed = secs > 0.2 ? got / secs : null;
+            j.progress = { ...j.progress, downloaded: got, speed, eta: total && speed ? Math.round((total - got) / speed) : null };
+        }
+        out.end();
+        await once(out, "finish");
+    } catch (err) {
+        out.destroy();
+        if (signal.aborted) throw cancelled();
+        throw err.status ? err : _err(`The download broke off (${err.message})`, 502);
+    }
+};
+
+/** Download the streams of a direct job, join picture + sound: the file, or null. */
+const runDirect = async (j) => {
+    const dir = path.join(bins.DOWNLOADS, j.id);
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir, { recursive: true });
+    const ctrl = new AbortController();
+    aborts.set(j.id, ctrl);
+    const timer = setTimeout(() => ctrl.abort(), JOB_TIMEOUT_MS);
+    try {
+        j.progress = { part: 0, parts: j.parts.length, downloaded: 0, total: null, speed: null, eta: null };
+        const files = [];
+        for (const [i, p] of j.parts.entries()) {
+            j.progress = { ...j.progress, part: i + 1 };
+            const dest = path.join(dir, `part${i}.${p.kind === "audio" ? "m4a" : "mp4"}`);
+            await fetchPart(j, p.url, dest, ctrl.signal);
+            files.push({ ...p, path: dest });
+        }
+        if (files.length === 2) {
+            j.status = "processing";
+            const v = files.find((f) => f.kind === "video");
+            const a = files.find((f) => f.kind === "audio");
+            // Facebook's DASH streams are already H.264 / AAC: copied, not re-encoded.
+            const r = await bins.run(
+                bins.FFMPEG,
+                ["-hide_banner", "-loglevel", "error", "-y", "-i", v.path, "-i", a.path, "-map", "0:v:0", "-map", "1:a:0", "-c", "copy", "-movflags", "+faststart", path.join(dir, "media.mp4")],
+                { timeoutMs: 30 * 60 * 1000 },
+            );
+            if (j.status === "cancelled") throw _err("Cancelled", 499, { cancelled: true });
+            if (r.code !== 0) throw _err(`ffmpeg could not join the picture and the sound (${(r.stderr || "").trim().split("\n").pop() || `exit ${r.code}`})`, 422);
+            for (const f of files) fs.rmSync(f.path, { force: true });
+        } else {
+            const only = files[0];
+            fs.renameSync(only.path, path.join(dir, `media.${only.kind === "audio" ? "m4a" : "mp4"}`));
+        }
+        return resultFile(dir);
+    } finally {
+        clearTimeout(timer);
+        aborts.delete(j.id);
+    }
+};
+
 const runJob = async (j) => {
     j.status = "downloading";
     try {
-        const { result: file, via } = await withRoutes(j.url, { startWithProxy: j.useProxy }, (route) => {
-            j.via = route ? route.label : null;
-            return runOnce(j, route);
-        });
-        j.via = via;
+        let file;
+        if (j.mode === "direct") {
+            file = await runDirect(j);
+            if (!file) throw _err("Nothing was downloaded", 422);
+        } else {
+            const r = await withRoutes(j.url, { startWithProxy: j.useProxy }, (route) => {
+                j.via = route ? route.label : null;
+                return runOnce(j, route);
+            });
+            file = r.result;
+            j.via = r.via;
+        }
         j.file = { ...file, name: fileName(j.title, j.label, file.ext) };
         j.ticket = crypto.randomBytes(24).toString("hex");
         j.status = "done";
@@ -551,7 +677,11 @@ const create = async (body = {}) => {
         createdAt: Date.now(),
         finishedAt: null,
     };
-    jobs.set(id, j);
+    return enqueue(j);
+};
+
+const enqueue = (j) => {
+    jobs.set(j.id, j);
     // Keep the list short: drop the oldest finished ones (and their files).
     for (const old of [...jobs.values()]) {
         if (jobs.size <= MAX_JOBS_LISTED) break;
@@ -565,6 +695,38 @@ const create = async (body = {}) => {
     return shapeJob(j);
 };
 
+/**
+ * A download of links read out of a page source: { parts: [{ url, kind }],
+ * title, label }. kind = av (one MP4 with sound) | video | audio.
+ */
+const createDirect = async (body = {}) => {
+    const parts = checkParts(body.parts);
+    if (parts.length === 2) await bins.ensure(); // ffmpeg joins them
+    fs.mkdirSync(bins.DOWNLOADS, { recursive: true });
+    if (freeBytes() < MIN_FREE_BYTES) throw _err("Less than 5 GB is free on the panel's disk — nothing was started", 507);
+    const id = crypto.randomBytes(8).toString("hex");
+    return enqueue({
+        id,
+        mode: "direct",
+        url: null,
+        parts,
+        title: String(body.title || "").slice(0, 300) || "Facebook video",
+        site: "Facebook",
+        kind: parts.length === 1 && parts[0].kind === "audio" ? "audio" : "video",
+        label: String(body.label || "").slice(0, 40) || "from page source",
+        args: null,
+        useProxy: false,
+        status: "queued",
+        progress: null,
+        via: null,
+        error: null,
+        file: null,
+        ticket: null,
+        createdAt: Date.now(),
+        finishedAt: null,
+    });
+};
+
 /** Stop a download, or forget a finished one (its file goes too). */
 const remove = (id) => {
     const j = jobs.get(id);
@@ -573,7 +735,8 @@ const remove = (id) => {
         j.status = "cancelled";
         j.error = "Cancelled";
         bins.killTree(children.get(id));
-        if (!children.has(id)) {
+        aborts.get(id)?.abort();
+        if (!children.has(id) && !aborts.has(id)) {
             j.finishedAt = Date.now();
             removeFiles(j);
         }
@@ -661,6 +824,7 @@ const leaveMachine = () => {
     }
     queue.length = 0;
     for (const child of children.values()) bins.killTree(child);
+    for (const ctrl of aborts.values()) ctrl.abort();
     jobs.clear();
     // Give the killed processes a moment to let go of their files.
     setTimeout(() => {
@@ -677,6 +841,7 @@ lifecycle.onFence(leaveMachine);
 module.exports = {
     probe,
     create,
+    createDirect,
     list,
     get,
     remove,
@@ -692,4 +857,5 @@ module.exports = {
     shapeInfo,
     fileName,
     BLOCKED,
+    isFbCdn,
 };

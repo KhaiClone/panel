@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import api from "../../api/client";
 import { DataTable, EmptyState, Icon, Notice, StatusBadge } from "../../components/ui";
 import { fmtBytes } from "../panel/format";
+import FbSourcePanel from "./FbSourcePanel";
 
 const CAPTION = { fontSize: 12, fontWeight: 500, color: "var(--text-muted)", margin: "0 0 6px 0" };
 const MUTED = { margin: 0, fontSize: 12.5, color: "var(--text-muted)" };
@@ -344,6 +345,7 @@ function JobRow({ job, onRemove }) {
 
 export default function VideoDownloader() {
     const [tools, setTools] = useState(null);
+    const [source, setSource] = useState("link"); // link | page (a page source, for private posts)
     const [url, setUrl] = useState("");
     const [useProxy, setUseProxy] = useState(false);
     const [probing, setProbing] = useState(false);
@@ -438,6 +440,18 @@ export default function VideoDownloader() {
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
             <div className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                <div className="tab-bar" style={{ maxWidth: 420 }}>
+                    <button type="button" className={`tab-item${source === "link" ? " active" : ""}`} onClick={() => setSource("link")} style={{ flex: 1 }}>
+                        From a link
+                    </button>
+                    <button type="button" className={`tab-item${source === "page" ? " active" : ""}`} onClick={() => setSource("page")} style={{ flex: 1 }}>
+                        From page source
+                    </button>
+                </div>
+                {source === "page" ? (
+                    <FbSourcePanel onStarted={loadJobs} />
+                ) : (
+                <>
                 <label className="label" htmlFor="video-url" style={{ margin: 0 }}>Link</label>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <input
@@ -458,13 +472,15 @@ export default function VideoDownloader() {
                     <input type="checkbox" checked={useProxy} onChange={(e) => setUseProxy(e.target.checked)} />
                     Go through the Proxy Pool from the start (otherwise only when the site refuses the panel's IP)
                 </label>
+                </>
+                )}
                 <ToolsLine tools={tools} onUpdate={update} updating={updating} />
             </div>
 
             {error && <Notice tone="danger">{error}</Notice>}
             {notice && <Notice tone="success">{notice}</Notice>}
 
-            {info && (
+            {info && source === "link" && (
                 <div className="card" style={{ display: "flex", flexDirection: "column", gap: 18 }}>
                     <InfoCard info={info} />
                     <Options key={info.url || info.id} info={info} onStart={start} starting={starting} />

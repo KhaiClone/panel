@@ -48,9 +48,9 @@ export const TOOLS = [
     {
         id: "video",
         title: "Video downloader",
-        description: "YouTube, TikTok, Facebook and more: video, audio, thumbnail or subtitles, in the quality and file type you pick.",
+        description: "YouTube, TikTok, Facebook and more: video, audio, thumbnail or subtitles, in the quality and file type you pick. Private Facebook group posts from their page source.",
         icon: "download",
-        keywords: ["youtube", "tiktok", "facebook", "download", "mp3", "mp4", "audio", "music", "subtitles", "yt-dlp", "tai video", "tai nhac", "tai phu de"],
+        keywords: ["youtube", "tiktok", "facebook", "download", "mp3", "mp4", "audio", "music", "subtitles", "yt-dlp", "tai video", "tai nhac", "tai phu de", "page source", "view source", "private group", "nhom kin", "nhom rieng tu", "bai rieng tu", "ma nguon trang"],
         component: lazy(() => import("./VideoDownloader")),
     },
     {

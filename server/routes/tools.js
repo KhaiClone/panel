@@ -16,6 +16,8 @@ const idLookup = require("../services/idLookup");
 //     POST   /video/probe            { url, useProxy } → title, formats, subtitles…
 //     GET    /video/jobs             the downloads, newest first
 //     POST   /video/jobs             { url, title, site, useProxy, kind, … } → a new download
+//     POST   /video/direct           { parts: [{ url, kind }], title, label } → a download of
+//                                    fbcdn.net links read out of a page source in the browser
 //     GET    /video/jobs/:id
 //     DELETE /video/jobs/:id         cancel it, or forget it and delete its file
 //     GET    /fx/rates               market rates (vs USD) + Vietcombank's VND buy/sell, cached
@@ -56,6 +58,10 @@ panel.get("/video/jobs", handle(() => video.list()));
 panel.post(
     "/video/jobs",
     handle((req) => video.create(req.body || {})),
+);
+panel.post(
+    "/video/direct",
+    handle((req) => video.createDirect(req.body || {})),
 );
 panel.get(
     "/video/jobs/:id",
