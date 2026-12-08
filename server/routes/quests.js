@@ -13,6 +13,12 @@ const { englishErrors, englishJson } = require("../services/legacyText");
 // page shows them translated (services/legacyText.js). Data is left as it is.
 router.use(englishJson);
 
+// "Add time" tops up / comps a plan for free — not something a staff edit grant covers.
+const ownerOnly = (req, res, next) =>
+    req.auth?.kind === "owner"
+        ? next()
+        : res.status(403).json({ error: "Only the owner can add time by hand" });
+
 // Per-quest accounts + monthly subscribers, normalized into one list for the UI.
 async function combinedList() {
     const single = await questService.listAccounts();
@@ -265,6 +271,21 @@ router.post("/:accountId/token", async (req, res, next) => {
             await questMonthly.replaceToken(accountId, token, resolved),
         ].filter(Boolean);
         res.json({ accountId, username: resolved.username, updated });
+    } catch (err) {
+        if (err.status) return res.status(err.status).json({ error: err.message });
+        next(err);
+    }
+});
+
+/**
+ * POST /api/quests/:accountId/extend { months } — OWNER ONLY. Add whole months to a
+ * monthly plan using the token already stored: no token to re-paste, no Discord call.
+ * Free — it books no shop order (questMonthly.extend). Only monthly plans have time to
+ * extend; a single-quest account (or one past its renew week) answers 404.
+ */
+router.post("/:accountId/extend", ownerOnly, async (req, res, next) => {
+    try {
+        res.json(await questMonthly.extend(req.params.accountId, { months: req.body?.months }));
     } catch (err) {
         if (err.status) return res.status(err.status).json({ error: err.message });
         next(err);

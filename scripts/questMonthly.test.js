@@ -315,6 +315,39 @@ const test = async (name, fn) => {
         assert.strictEqual(new Date(res.body.monthlyExpiresAt).getTime(), before + 60 * DAY);
     });
 
+    console.log("questMonthly — Add time (owner, free, stored token)");
+
+    await test("extend adds whole months on top of an active plan, no token needed", async () => {
+        await plan("good"); // 111 active, token fresh
+        const before = new Date((await db.findOne("quest_monthly", { accountId: "111" })).monthlyExpiresAt).getTime();
+        const res = await questMonthly.extend("111", { months: 2 });
+        assert.strictEqual(res.accountId, "111");
+        assert.strictEqual(res.months, 2);
+        const after = new Date(res.monthlyExpiresAt).getTime();
+        assert.strictEqual(after, before + 60 * DAY);
+        // Written to the record.
+        assert.strictEqual((await db.findOne("quest_monthly", { accountId: "111" })).monthlyExpiresAt, res.monthlyExpiresAt);
+    });
+
+    await test("extend revives an expired plan from now, not from the old end date", async () => {
+        await db.findOneAndUpdate("quest_monthly", { accountId: "111" }, { monthlyExpiresAt: new Date(Date.now() - DAY).toISOString() });
+        const t0 = Date.now();
+        const res = await questMonthly.extend("111", { months: 1 });
+        const t1 = Date.now();
+        const after = new Date(res.monthlyExpiresAt).getTime();
+        assert.ok(after >= t0 + 30 * DAY && after <= t1 + 30 * DAY, `${after - t0}`);
+    });
+
+    await test("extend needs at least one month and a plan that still exists", async () => {
+        await assert.rejects(questMonthly.extend("111", { months: 0 }), /at least one month/);
+        await assert.rejects(questMonthly.extend("nope", { months: 1 }), /no monthly plan/);
+    });
+
+    await test("extend refuses a plan already past its renew week", async () => {
+        await db.findOneAndUpdate("quest_monthly", { accountId: "111" }, { monthlyExpiresAt: new Date(Date.now() - 40 * DAY).toISOString() });
+        await assert.rejects(questMonthly.extend("111", { months: 1 }), /no monthly plan/);
+    });
+
     server.close();
     console.log(failures ? `\n${failures} failing` : "\nall passed");
     process.exit(failures ? 1 : 0);

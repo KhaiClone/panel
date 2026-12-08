@@ -225,6 +225,28 @@ async function activate({ token, months = 1, ref, webhookUrl, webhookBotId = nul
     return { accountId, username: resolved.username, monthlyExpiresAt, months: m };
 }
 
+/**
+ * Owner-only "Add time" on /quests (routes/quests.js): add whole months to a monthly
+ * plan ALREADY here, using the token already stored — nothing to re-paste, no Discord
+ * call. Free: unlike activate's manual add it books NO shop order (the owner is topping
+ * up / comping time, not making a sale). The months go on top of an active plan, or
+ * start from now for one that has expired but is still inside its renew week (so this
+ * revives it). The stored token and any token error are left untouched — a dead token
+ * still shows as such, and the next pass clears it if it now works. The record must
+ * still exist (not past its grace window). Returns the same shape as activate().
+ */
+async function extend(accountId, { months = 1 } = {}) {
+    const m = Math.max(0, parseInt(months, 10) || 0);
+    if (m < 1) throw _conflict("Add at least one month.", 400);
+    const rec = await db.findOne(MODEL, { accountId });
+    if (!rec || _isPurgeable(rec)) throw _conflict("This account has no monthly plan.", 404);
+    const now = Date.now();
+    const base = _isActive(rec) ? new Date(rec.monthlyExpiresAt).getTime() : now;
+    const monthlyExpiresAt = new Date(base + m * MONTH_MS).toISOString();
+    await db.findOneAndUpdate(MODEL, { accountId }, { monthlyExpiresAt, updatedAt: Date.now() });
+    return { accountId, username: rec.username, monthlyExpiresAt, months: m };
+}
+
 async function listActive() {
     return ((await db.get(MODEL)) || []).filter(_isActive);
 }
@@ -930,6 +952,7 @@ module.exports = {
     abortRuns,
     busy,
     activate,
+    extend,
     list,
     remove,
     checkToken,

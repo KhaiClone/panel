@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
 import api from "../api/client";
-import { usePageAccess } from "../context/AuthContext";
+import { useAuth, usePageAccess } from "../context/AuthContext";
 import { EmptyState, Icon, Notice, PageHeader, StatCard, StatusBadge } from "../components/ui";
 import useQuestStream from "../hooks/useQuestStream";
 import QuestCard from "../components/QuestCard";
 import QuestTokenCheck from "../components/QuestTokenCheck";
 import QuestTokenUpdate from "../components/QuestTokenUpdate";
+import QuestAddTime from "../components/QuestAddTime";
 
 const STATUS = {
     running: { label: "Running", color: "var(--accent)" },
@@ -41,10 +42,12 @@ export default function QuestAccountDetail() {
     const navigate = useNavigate();
     const { accounts, live, reload } = useQuestStream();
     const { canEdit } = usePageAccess("quests");
+    const { isOwner } = useAuth();
     const [busy, setBusy] = useState(false);
     const [msg, setMsg] = useState(null);
     const [checking, setChecking] = useState(false);
     const [updating, setUpdating] = useState(false);
+    const [addingTime, setAddingTime] = useState(false);
 
     const a = accounts.find((x) => x.accountId === accountId);
     const quests = Object.entries(live[accountId] || {});
@@ -133,6 +136,12 @@ export default function QuestAccountDetail() {
                                 <button className="btn-ghost" onClick={() => setUpdating(true)}>
                                     <Icon name="refresh" /> Update token
                                 </button>
+                                {/* Owner only: add free months to a monthly plan with the token already stored. */}
+                                {isOwner && a.mode === "monthly" && (
+                                    <button className="btn-ghost" onClick={() => setAddingTime(true)}>
+                                        <Icon name="clock" /> Add time
+                                    </button>
+                                )}
                                 <button className="btn-danger" onClick={remove}>
                                     <Icon name="trash" /> Remove
                                 </button>
@@ -143,6 +152,7 @@ export default function QuestAccountDetail() {
             </div>
             {checking && <QuestTokenCheck accounts={[a]} onClose={() => setChecking(false)} onChanged={reload} />}
             {updating && <QuestTokenUpdate account={a} onClose={() => setUpdating(false)} onChanged={reload} />}
+            {addingTime && <QuestAddTime account={a} onClose={() => setAddingTime(false)} onChanged={reload} />}
 
             {msg && <Notice tone={msg.ok ? "success" : "danger"}>{msg.text}</Notice>}
             {a.error && (
