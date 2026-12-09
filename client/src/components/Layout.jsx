@@ -30,6 +30,7 @@ const I = {
     deliveries: <Icon name="truck" />,
     message:    <Icon name="message" />,
     webhook:    <Icon name="webhook" />,
+    handbook:   <Icon name="fileText" />,
     decors:     <Icon name="decors" />,
     quests:     <Icon name="quests" />,
     pricing:    <Icon name="pricing" />,
@@ -67,6 +68,7 @@ const NAV_SECTIONS = [
             { to: "/resellers",    label: "Resellers",    icon: I.resellers },
             { to: "/messages",     label: "Messages",     icon: I.message },
             { to: "/webhooks",     label: "Webhooks",     icon: I.webhook },
+            { to: "/handbook",     label: "Handbook",     icon: I.handbook },
         ],
     },
     {

@@ -192,6 +192,9 @@ app.use("/api/resellers", pageAuth("resellers"), require("./routes/resellers").p
 app.use("/api/messages", pageAuth("messages"), require("./routes/messages").panel);
 // Discohook-style messages through the shop server's webhooks (services/webhookMessages.js).
 app.use("/api/webhooks", pageAuth("webhooks"), require("./routes/webhooks"));
+// The supporter handbook: authored here, mirrored into a Discord channel by
+// ArnTo-assistant (reuses the Messages path; services/handbookService.js).
+app.use("/api/handbook", pageAuth("handbook"), require("./routes/handbook"));
 // Who else may use the panel, and which pages (owner only).
 app.use("/api/staff", authMiddleware, require("./routes/staff"));
 // The devices the owner account works on (services/ownerAccess.js).

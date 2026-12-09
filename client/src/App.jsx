@@ -31,6 +31,7 @@ import FormsPage from "./pages/FormsPage";
 import DeliveriesPage from "./pages/DeliveriesPage";
 import MessagesPage from "./pages/MessagesPage";
 import WebhooksPage from "./pages/WebhooksPage";
+import HandbookPage from "./pages/HandbookPage";
 import DecorsPage from "./pages/DecorsPage";
 import QuestsPage from "./pages/QuestsPage";
 import PricingPage from "./pages/PricingPage";
@@ -129,6 +130,7 @@ export default function App() {
                             <Route path="deliveries"    element={<DeliveriesPage />} />
                             <Route path="messages"      element={<MessagesPage />} />
                             <Route path="webhooks"      element={<WebhooksPage />} />
+                            <Route path="handbook"      element={<HandbookPage />} />
                             <Route path="decors"        element={<DecorsPage />} />
                             <Route path="quests"        element={<QuestsPage />} />
                             <Route path="pricing"       element={<PricingPage />} />
