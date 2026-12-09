@@ -18,7 +18,10 @@ const menus = require("../services/ticketMenuService");
 //   PUT    /products/:id
 //   DELETE /products/:id
 //   POST   /products/:id/move    { position }
-//   PUT    /settings             { other, sellers }
+//   POST   /sellers              { id, name, bank: { bankCode, account, holder }, category, active }
+//   PUT    /sellers/:id
+//   DELETE /sellers/:id
+//   PUT    /settings             { other, sellers }  (sellers = a full replace)
 
 const handle = (fn) => async (req, res) => {
     try {
@@ -62,6 +65,10 @@ const build = ({ external }) => {
     router.put("/products/:id", handle((req) => menus.updateProduct(req.params.id, req.body || {}, opts)));
     router.delete("/products/:id", handle((req) => menus.deleteProduct(req.params.id, opts)));
     router.post("/products/:id/move", handle((req) => menus.moveProduct(req.params.id, req.body?.position, opts)));
+
+    router.post("/sellers", handle((req) => menus.createSeller(req.body || {}, opts)));
+    router.put("/sellers/:id", handle((req) => menus.updateSeller(req.params.id, req.body || {}, opts)));
+    router.delete("/sellers/:id", handle((req) => menus.deleteSeller(req.params.id, opts)));
 
     router.put("/settings", handle((req) => menus.updateSettings(req.body || {}, opts)));
     return router;

@@ -153,14 +153,59 @@ const IMPORT = {
         throws(() => menus.deleteProduct(p.id), 404);
     });
 
-    await test("settings: Khác and sellers", () => {
+    await test("settings: Khác and sellers (bulk replace keeps bank + active)", () => {
         let m = menus.updateSettings({ other: { enabled: false, suffix: "Khác Nữa" } });
         assert.deepStrictEqual([m.other.enabled, m.other.suffix, m.other.label, m.other.sellerId], [false, "khác-nữa", "Khác", KHAI]);
         throws(() => menus.updateSettings({ other: { emoji: "x" } }), 400);
         throws(() => menus.updateSettings({ sellers: [{ id: KHAI }, { id: KHAI }] }), 400);
         throws(() => menus.updateSettings({ sellers: [{ name: "no id" }] }), 400);
-        m = menus.updateSettings({ sellers: [{ id: ARNTO, name: "ArnTo", category: "" }] });
-        assert.deepStrictEqual(m.sellers, [{ id: ARNTO, name: "ArnTo", category: "" }]);
+
+        // Give KHAI a bank, then a bulk replace that omits bank/active must keep them.
+        menus.updateSeller(KHAI, { bank: { bankCode: "MB", account: "0909 123 456", holder: "Khai" }, active: false });
+        m = menus.updateSettings({ sellers: [{ id: ARNTO, name: "ArnTo", category: "" }, { id: KHAI, name: "KhaiDev" }] });
+        const arnto = m.sellers.find((s) => s.id === ARNTO);
+        const khai = m.sellers.find((s) => s.id === KHAI);
+        assert.deepStrictEqual(arnto, { id: ARNTO, name: "ArnTo", bank: { bankCode: "", account: "", holder: "" }, category: "", active: true });
+        assert.deepStrictEqual(khai.bank, { bankCode: "MB", account: "0909123456", holder: "Khai" }, "bank kept, spaces dropped");
+        assert.strictEqual(khai.active, false, "active kept");
+    });
+
+    await test("sellers: CRUD, bank validation, duplicates", () => {
+        throws(() => menus.createSeller({ name: "no id" }), 400);
+        throws(() => menus.createSeller({ id: "abc" }), 400);
+        throws(() => menus.createSeller({ id: ARNTO }), 409); // already there from the bulk replace above
+        throws(() => menus.createSeller({ id: "123456789012345678", bank: { account: "12-34" } }), 400);
+        throws(() => menus.createSeller({ id: "123456789012345678", category: "123" }), 400);
+
+        const NEW = "555555555555555555";
+        let s = menus.createSeller({ id: NEW, name: "New One", bank: { bankCode: "VCB", account: " 11 22 33 ", holder: "Nguyen Van A" }, category: "1349719466686287924", active: false });
+        assert.deepStrictEqual(s.bank, { bankCode: "VCB", account: "112233", holder: "Nguyen Van A" });
+        assert.strictEqual(s.active, false);
+        assert.strictEqual(s.category, "1349719466686287924");
+        assert.strictEqual(notified.at(-1).cmd, "ticketmenu.refresh", "a page change tells the shop");
+
+        // A partial update leaves the other bank fields alone.
+        s = menus.updateSeller(NEW, { active: true, bank: { holder: "NGUYEN VAN B" } });
+        assert.deepStrictEqual(s.bank, { bankCode: "VCB", account: "112233", holder: "NGUYEN VAN B" });
+        assert.strictEqual(s.active, true);
+
+        throws(() => menus.updateSeller("000000000000000000", { name: "nope" }), 404);
+        const after = menus.deleteSeller(NEW);
+        assert.ok(!after.sellers.some((x) => x.id === NEW));
+        throws(() => menus.deleteSeller(NEW), 404);
+    });
+
+    await test("storage: split into __sellers / __products and a slim __ticketMenu", () => {
+        const kv = (name) => JSON.parse(sharedStore.raw().prepare("SELECT value FROM kv WHERE name = ?").get(name).value);
+        const menu = kv("__ticketMenu");
+        assert.ok(!("products" in menu) && !("sellers" in menu), "the menu doc holds no embedded products/sellers");
+        assert.deepStrictEqual(Object.keys(menu).sort(), ["imported", "other", "owner", "services", "updatedAt"]);
+        assert.ok(Array.isArray(kv("__products")) && kv("__products").length, "products live in their own row");
+        assert.ok(Array.isArray(kv("__sellers")) && kv("__sellers").length, "sellers live in their own row");
+        // Composed view still carries the shape ArnTo-Shop reads, sellers a superset.
+        const v = menus.get();
+        for (const k of ["imported", "services", "products", "other", "sellers", "updatedAt"]) assert.ok(k in v, `view has ${k}`);
+        assert.deepStrictEqual(Object.keys(v.sellers[0]).sort(), ["active", "bank", "category", "id", "name"]);
     });
 
     await test("routes: the page sees the owner's name; another project's key is refused", async () => {

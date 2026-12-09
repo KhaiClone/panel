@@ -808,7 +808,8 @@ Menus page and with `/menu` on ArnTo-Shop (`server/services/ticketMenuService.js
 2. A **product** of that service, or **"Khác"**: one product can sit in several services; it
    names the seller to ping and the channel suffix (`ticket-123-<suffix>`). Discord menus
    take 25 options, so a service shows at most 24 products (one stays for "Khác").
-3. **Sellers** carry a name and their ticket category.
+3. **Sellers** carry a name, their ticket category, a bank account (`bankCode`, `account`,
+   `holder` — for the upcoming per-seller payment QR) and an `active` flag.
 
 The shop reads the menus from the panel (60 s cache; its last copy, also kept in its
 `json.sqlite`, when the panel cannot be reached) and the page tells it to re-read after a
@@ -816,13 +817,19 @@ change (`ticketmenu.refresh`). On its first start with this version the shop cop
 menus here (`POST /import`, once): the three built-in services, its local `products` (one
 row per product and service, merged back into one product), "Khác" and the sellers from its
 `configs/ids.js`. That project becomes the owner — no other key can read or change the
-menus. Stored as one document in `data/shared.sqlite` (kv `__ticketMenu`).
+menus. Sellers and products are first-class (each gets its own panel page) and the ticket
+menu only composes them, so storage is three kv documents in `data/shared.sqlite`:
+`__sellers` and `__products`, plus a slim `__ticketMenu` ({ owner, imported, services,
+other }) that references products/sellers by id. An older panel kept it all in one
+`__ticketMenu` document; it is split out once, atomically, on first read (ids, order and
+fields preserved; migrated sellers get empty bank fields and `active: true`). The external
+`GET` still returns the same composed shape.
 
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/api/external/ticket-menus` | `{ imported, owner, services, products, other, sellers, updatedAt, limit }` |
 | `POST` | `/api/external/ticket-menus/import` | `{ services, legacyProducts, other, sellers }` → `{ imported, services, products }` (counts added; once) |
-| | `…/services[/:key[/move]]`, `…/products[/:id[/move]]`, `…/settings` | Same as the page's `/api/ticket-menus` routes — see `server/routes/ticketMenus.js` |
+| | `…/services[/:key[/move]]`, `…/products[/:id[/move]]`, `…/sellers[/:id]`, `…/settings` | Same as the page's `/api/ticket-menus` routes — see `server/routes/ticketMenus.js` |
 
 **Supporters.** ArnTo-Shop's paid helpers (hỗ trợ viên) and their salary, managed on the
 Supporters page and with `/supporter-*` on ArnTo-Shop (`server/services/supporterService.js`).
