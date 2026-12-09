@@ -25,6 +25,8 @@ import VouchersPage from "./pages/VouchersPage";
 import SupportersPage from "./pages/SupportersPage";
 import ResellersPage from "./pages/ResellersPage";
 import TicketMenusPage from "./pages/TicketMenusPage";
+import ProductsPage from "./pages/ProductsPage";
+import SellersPage from "./pages/SellersPage";
 import FormsPage from "./pages/FormsPage";
 import DeliveriesPage from "./pages/DeliveriesPage";
 import MessagesPage from "./pages/MessagesPage";
@@ -121,6 +123,8 @@ export default function App() {
                             <Route path="supporters"    element={<SupportersPage />} />
                             <Route path="resellers"     element={<ResellersPage />} />
                             <Route path="ticket-menus"  element={<TicketMenusPage />} />
+                            <Route path="products"      element={<ProductsPage />} />
+                            <Route path="sellers"       element={<SellersPage />} />
                             <Route path="forms"         element={<FormsPage />} />
                             <Route path="deliveries"    element={<DeliveriesPage />} />
                             <Route path="messages"      element={<MessagesPage />} />

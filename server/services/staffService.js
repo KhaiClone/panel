@@ -64,6 +64,7 @@ const PAGES = [
     { key: "stock", label: "Stock", section: "Shop" },
     { key: "vouchers", label: "Vouchers", section: "Shop" },
     { key: "ticketMenus", label: "Ticket Menus", section: "Shop" },
+    { key: "products", label: "Products", section: "Shop" },
     { key: "forms", label: "Forms", section: "Shop" },
     { key: "deliveries", label: "Deliveries", section: "Shop" },
     { key: "supporters", label: "Supporters", section: "Shop" },

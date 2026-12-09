@@ -9,6 +9,7 @@ export const STAFF_PAGES = [
     { key: "stock", path: "/stock" },
     { key: "vouchers", path: "/vouchers" },
     { key: "ticketMenus", path: "/ticket-menus" },
+    { key: "products", path: "/products" },
     { key: "forms", path: "/forms" },
     { key: "deliveries", path: "/deliveries" },
     { key: "supporters", path: "/supporters" },

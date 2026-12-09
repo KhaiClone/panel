@@ -180,6 +180,10 @@ app.use("/api/lavalink", authMiddleware, lavalinkRoutes);
 app.use("/api/stock", pageAuth("stock"), require("./routes/stock"));
 app.use("/api/vouchers", pageAuth("vouchers"), require("./routes/vouchers"));
 app.use("/api/ticket-menus", pageAuth("ticketMenus"), require("./routes/ticketMenus").panel);
+// Products referenced by the ticket menus — their own staff page.
+app.use("/api/products", pageAuth("products"), require("./routes/products"));
+// Sellers (with bank accounts for the payment QR) — owner only (money, rule 30).
+app.use("/api/sellers", authMiddleware, require("./routes/sellers"));
 app.use("/api/forms", pageAuth("forms"), require("./routes/forms").panel);
 app.use("/api/deliveries", pageAuth("deliveries"), require("./routes/deliveries").panel);
 app.use("/api/supporters", pageAuth("supporters"), require("./routes/supporters").panel);

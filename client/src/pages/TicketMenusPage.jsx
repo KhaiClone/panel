@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import api from "../api/client";
 import { usePageAccess } from "../context/AuthContext";
 import ConfirmModal from "../components/ConfirmModal";
@@ -6,9 +7,15 @@ import { DataTable, EmptyState, Field, Icon, Modal, Notice, PageHeader, Toggle }
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Ticket Menus — what a customer picks in a new ArnTo-Shop ticket: a service
-//  (which category the ticket moves to, how the seller is pinged), then one of
-//  its products or "Other" (the channel's name, the seller). /menu on ArnTo-Shop
+//  ("Shopping", "Warranty"…), which category the ticket moves to and how the
+//  seller is pinged, then one of its products or "Other". /menu on ArnTo-Shop
 //  edits the same menus. The logic lives in server/services/ticketMenuService.js.
+//
+//  This page is a thin composition layer: it manages SERVICES (and their ping
+//  templates) and "Other", and arranges EXISTING products into services. It no
+//  longer creates products or sellers — those are their own pages:
+//    • Products  (/products) — create / edit / delete a product
+//    • Sellers   (/sellers)  — owner only (bank accounts)
 // ─────────────────────────────────────────────────────────────────────────────
 
 const errMsg = (err, fallback) => err?.response?.data?.error || err?.message || fallback;
@@ -96,130 +103,36 @@ function ServiceForm({ initial, isNew, pingVars, onSave, saving }) {
     );
 }
 
-function ProductForm({ initial, isNew, services, sellers, onSave, saving }) {
-    const [f, setF] = useState(initial);
-    const set = (k) => (e) => setF((x) => ({ ...x, [k]: e?.target ? e.target.value : e }));
-    const known = sellers.some((s) => s.id === f.sellerId);
-    const [customSeller, setCustomSeller] = useState(!!f.sellerId && !known);
-    const toggleService = (key) => setF((x) => ({ ...x, services: x.services.includes(key) ? x.services.filter((k) => k !== key) : [...x.services, key] }));
-    return (
-        <form
-            onSubmit={(e) => {
-                e.preventDefault();
-                onSave(f);
-            }}
-            style={{ display: "flex", flexDirection: "column", gap: 14 }}
-        >
-            <div className="grid-1-mobile" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-                <Field label="Name">
-                    <input className="input" value={f.name} onChange={set("name")} maxLength={100} placeholder="Nitro Boost 1 month" autoFocus={isNew} required />
-                </Field>
-                <Field label="Emoji" hint="A Unicode emoji, or a server emoji: <:name:id>">
-                    <input className="input mono" value={f.emoji} onChange={set("emoji")} placeholder="🛒" />
-                </Field>
-                <Field label="Seller" hint="Pinged in the ticket; their category is used unless the service has one">
-                    {customSeller ? (
-                        <input className="input mono" value={f.sellerId} onChange={set("sellerId")} placeholder="Discord ID" />
-                    ) : (
-                        <select
-                            className="input"
-                            value={f.sellerId}
-                            onChange={(e) => (e.target.value === "__custom" ? (setCustomSeller(true), setF((x) => ({ ...x, sellerId: "" }))) : set("sellerId")(e))}
-                        >
-                            <option value="">— nobody (staff only) —</option>
-                            {sellers.map((s) => (
-                                <option key={s.id} value={s.id}>
-                                    {s.name}
-                                </option>
-                            ))}
-                            <option value="__custom">Another Discord ID…</option>
-                        </select>
-                    )}
-                </Field>
-                <Field label="Channel name suffix" hint="ticket-123-<suffix>; empty: from the name">
-                    <input className="input mono" value={f.suffix} onChange={set("suffix")} maxLength={40} placeholder="nitro-1m" />
-                </Field>
-            </div>
-            <Field label="Description (under the name in the menu)">
-                <input className="input" value={f.description} onChange={set("description")} maxLength={100} />
-            </Field>
-            <Field label="In the menus of">
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                    {services.map((s) => (
-                        <label key={s.key} className="card" style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 10px", fontSize: 13, cursor: "pointer" }}>
-                            <input type="checkbox" checked={f.services.includes(s.key)} onChange={() => toggleService(s.key)} />
-                            <Emoji value={s.emoji} size={16} /> {s.label}
-                        </label>
-                    ))}
-                    {!services.length && <span style={{ fontSize: 12, color: "var(--text-dim)" }}>No services yet.</span>}
-                </div>
-            </Field>
-            <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13 }}>
-                <Toggle checked={f.enabled} onChange={set("enabled")} /> Shown in the menus
-            </label>
-            <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                <button type="submit" className="btn-primary" disabled={saving}>
-                    {saving ? "Saving…" : isNew ? "Add product" : "Save"}
-                </button>
-            </div>
-        </form>
-    );
-}
-
-function SettingsForm({ initial, onSave, saving }) {
-    const [other, setOther] = useState(initial.other);
-    const [sellers, setSellers] = useState(initial.sellers.length ? initial.sellers : [{ id: "", name: "", category: "" }]);
+function OtherForm({ initial, onSave, saving }) {
+    const [other, setOther] = useState(initial);
     const setO = (k) => (e) => setOther((x) => ({ ...x, [k]: e?.target ? e.target.value : e }));
-    const setS = (i, k) => (e) => setSellers((list) => list.map((s, j) => (j === i ? { ...s, [k]: e.target.value } : s)));
     return (
         <form
             onSubmit={(e) => {
                 e.preventDefault();
-                onSave({ other, sellers: sellers.filter((s) => s.id.trim() || s.name.trim() || s.category.trim()) });
+                onSave({ other });
             }}
             style={{ display: "flex", flexDirection: "column", gap: 16 }}
         >
-            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14, fontWeight: 500 }}>
-                    <Toggle checked={other.enabled} onChange={setO("enabled")} /> "Other" — the last option of every product menu
-                </label>
-                <div className="grid-1-mobile" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, opacity: other.enabled ? 1 : 0.5 }}>
-                    <Field label="Name">
-                        <input className="input" value={other.label} onChange={setO("label")} maxLength={100} />
-                    </Field>
-                    <Field label="Emoji">
-                        <input className="input mono" value={other.emoji} onChange={setO("emoji")} />
-                    </Field>
-                    <Field label="Description">
-                        <input className="input" value={other.description} onChange={setO("description")} maxLength={100} />
-                    </Field>
-                    <Field label="Seller to ping (Discord ID)">
-                        <input className="input mono" value={other.sellerId} onChange={setO("sellerId")} />
-                    </Field>
-                    <Field label="Channel name suffix">
-                        <input className="input mono" value={other.suffix} onChange={setO("suffix")} maxLength={40} />
-                    </Field>
-                </div>
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 8, borderTop: "1px solid var(--border)", paddingTop: 14 }}>
-                <div style={{ fontSize: 14, fontWeight: 500 }}>Sellers</div>
-                <div style={{ fontSize: 12, color: "var(--text-dim)" }}>
-                    Names for the product form, and each seller's ticket category — used when the service has no category of its own.
-                </div>
-                {sellers.map((s, i) => (
-                    <div key={i} style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr auto", gap: 8 }}>
-                        <input className="input mono" placeholder="Discord ID" value={s.id} onChange={setS(i, "id")} />
-                        <input className="input" placeholder="Name" value={s.name} onChange={setS(i, "name")} />
-                        <input className="input mono" placeholder="Category ID" value={s.category} onChange={setS(i, "category")} />
-                        <IconButton title="Remove" icon="x" onClick={() => setSellers((list) => list.filter((_, j) => j !== i))} />
-                    </div>
-                ))}
-                <div>
-                    <button type="button" className="btn-ghost btn-sm" onClick={() => setSellers((l) => [...l, { id: "", name: "", category: "" }])}>
-                        <Icon name="plus" size={14} /> Add seller
-                    </button>
-                </div>
+            <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14, fontWeight: 500 }}>
+                <Toggle checked={other.enabled} onChange={setO("enabled")} /> "Other" — the last option of every product menu
+            </label>
+            <div className="grid-1-mobile" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, opacity: other.enabled ? 1 : 0.5 }}>
+                <Field label="Name">
+                    <input className="input" value={other.label} onChange={setO("label")} maxLength={100} />
+                </Field>
+                <Field label="Emoji">
+                    <input className="input mono" value={other.emoji} onChange={setO("emoji")} />
+                </Field>
+                <Field label="Description">
+                    <input className="input" value={other.description} onChange={setO("description")} maxLength={100} />
+                </Field>
+                <Field label="Seller to ping (Discord ID)">
+                    <input className="input mono" value={other.sellerId} onChange={setO("sellerId")} />
+                </Field>
+                <Field label="Channel name suffix">
+                    <input className="input mono" value={other.suffix} onChange={setO("suffix")} maxLength={40} />
+                </Field>
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
                 <button type="submit" className="btn-primary" disabled={saving}>
@@ -231,20 +144,18 @@ function SettingsForm({ initial, onSave, saving }) {
 }
 
 const emptyService = { key: "", label: "", emoji: "", description: "", category: "", ping: "", enabled: true };
-const emptyProduct = (services = []) => ({ name: "", description: "", emoji: "", sellerId: "", suffix: "", services, enabled: true });
 
 // ── Products of one service (or all of them) ─────────────────────────────────
 
-function ProductRows({ rows, all, services, sellers, scope, onEdit, onToggle, onMove, onDelete }) {
-    const { canEdit } = usePageAccess("ticketMenus");
+function ProductRows({ rows, all, services, sellers, scope, canEdit, onToggle, onMove, onTakeOut }) {
     const sellerName = (id) => sellers.find((s) => s.id === id)?.name || id;
     const label = (key) => services.find((s) => s.key === key)?.label || key;
     if (!rows.length) return <EmptyState compact icon="menus" title="No products here yet" />;
     return (
-        <DataTable columns={[...(canEdit ? [""] : []), "Product", "Seller", "Channel", ...(scope === ALL ? ["Menus"] : []), "Shown", ...(canEdit ? [""] : [])]}>
+        <DataTable columns={[...(canEdit && scope !== ALL ? [""] : []), "Product", "Seller", "Channel", ...(scope === ALL ? ["Menus"] : []), "Shown", ...(canEdit ? [""] : [])]}>
             {rows.map((p, i) => (
                 <tr key={p.id} style={{ opacity: p.enabled ? 1 : 0.55 }}>
-                    {canEdit && (
+                    {canEdit && scope !== ALL && (
                         <td className="nowrap" style={{ padding: "6px 6px 6px 10px" }}>
                             {/* Up/down swap with the neighbour shown here; the order is shared by every menu. */}
                             <IconButton title="Move up" icon="arrowUp" disabled={!i} onClick={() => onMove(p, all.indexOf(rows[i - 1]))} />
@@ -274,8 +185,13 @@ function ProductRows({ rows, all, services, sellers, scope, onEdit, onToggle, on
                     </td>
                     {canEdit && (
                         <td className="actions">
-                            <IconButton title="Edit" icon="pencil" onClick={() => onEdit(p)} />
-                            <IconButton title={scope === ALL ? "Delete" : "Delete, or take it out of this menu"} icon="trash" danger onClick={() => onDelete(p)} />
+                            {scope === ALL ? (
+                                <Link to="/products" className="btn-ghost btn-icon btn-sm" title="Edit on the Products page" style={{ border: "none" }}>
+                                    <Icon name="externalLink" size={14} />
+                                </Link>
+                            ) : (
+                                <IconButton title="Take it out of this menu" icon="x" onClick={() => onTakeOut(p)} />
+                            )}
                         </td>
                     )}
                 </tr>
@@ -294,7 +210,7 @@ export default function TicketMenusPage() {
     const [tab, setTab] = useState("products");
     const [modal, setModal] = useState(null); // { kind, item? }
     const [saving, setSaving] = useState(false);
-    const [confirm, setConfirm] = useState(null); // { title, message, confirmText, run, extra? }
+    const [confirm, setConfirm] = useState(null); // { title, message, confirmText, run }
 
     const load = useCallback(async () => {
         try {
@@ -346,31 +262,26 @@ export default function TicketMenusPage() {
                 setSelected(f.key.trim().toLowerCase());
             }
         });
-    const saveProduct = (f) => run(() => (modal.item ? api.put(`/ticket-menus/products/${modal.item.id}`, f) : api.post("/ticket-menus/products", f)));
-    const toggleProduct = (p, enabled) => run(() => api.put(`/ticket-menus/products/${p.id}`, { enabled }), { close: false });
+    // Composition only — products are created on the Products page.
+    const toggleProduct = (p, enabled) => run(() => api.put(`/ticket-menus/products/${p.id}/menus`, { enabled }), { close: false });
     const moveProduct = (p, position) => run(() => api.post(`/ticket-menus/products/${p.id}/move`, { position }), { close: false });
     const moveService = (s, position) => run(() => api.post(`/ticket-menus/services/${s.key}/move`, { position }), { close: false });
+    const setMenus = (p, servicesList) => run(() => api.put(`/ticket-menus/products/${p.id}/menus`, { services: servicesList }), { close: false });
     const addExisting = (id) => {
         const p = products.find((x) => x.id === id);
-        if (p) run(() => api.put(`/ticket-menus/products/${p.id}`, { services: [...p.services, selected] }), { close: false });
+        if (p) setMenus(p, [...p.services, selected]);
     };
 
-    const askDeleteProduct = (p) =>
-        setConfirm(
-            selected === ALL || p.services.length <= 1
-                ? {
-                      title: `Delete "${p.name}"?`,
-                      message: "It leaves every menu. Tickets already opened keep their channel name.",
-                      confirmText: "Delete",
-                      run: () => api.delete(`/ticket-menus/products/${p.id}`),
-                  }
-                : {
-                      title: `Take "${p.name}" out of ${service?.label}?`,
-                      message: `It stays in ${p.services.filter((k) => k !== selected).length} other menu(s). To delete it everywhere, use All products.`,
-                      confirmText: "Take out",
-                      run: () => api.put(`/ticket-menus/products/${p.id}`, { services: p.services.filter((k) => k !== selected) }),
-                  },
-        );
+    const askTakeOut = (p) =>
+        setConfirm({
+            title: `Take "${p.name}" out of ${service?.label}?`,
+            message:
+                p.services.length <= 1
+                    ? "It will be in no menu. The product stays — manage or delete it on the Products page."
+                    : `It stays in ${p.services.filter((k) => k !== selected).length} other menu(s).`,
+            confirmText: "Take out",
+            run: () => api.put(`/ticket-menus/products/${p.id}/menus`, { services: p.services.filter((k) => k !== selected) }),
+        });
 
     const previewOptions = service
         ? [
@@ -386,11 +297,8 @@ export default function TicketMenusPage() {
                 description={<>A new ArnTo-Shop ticket asks for a service, then a product. <code className="mono">/menu</code> edits the same menus.</>}
                 actions={canEdit && (
                     <>
-                        <button className="btn-ghost" disabled={!data} onClick={() => setModal({ kind: "settings" })}>
-                            <Icon name="settings" /> Other &amp; sellers
-                        </button>
-                        <button className="btn-ghost" disabled={!data} onClick={() => setModal({ kind: "product" })}>
-                            <Icon name="plus" /> New product
+                        <button className="btn-ghost" disabled={!data} onClick={() => setModal({ kind: "other" })}>
+                            <Icon name="settings" /> "Other"
                         </button>
                         <button className="btn-primary" disabled={!data} onClick={() => setModal({ kind: "service" })}>
                             <Icon name="plus" /> New service
@@ -406,7 +314,11 @@ export default function TicketMenusPage() {
                     products here. Until then tickets use the bot's own menus.
                 </Notice>
             )}
-            {data?.imported && <div style={{ fontSize: 12, color: "var(--text-dim)", marginTop: -10 }}>Used by {data.ownerName || data.owner}.</div>}
+            {data?.imported && (
+                <div style={{ fontSize: 12, color: "var(--text-dim)", marginTop: -10 }}>
+                    Used by {data.ownerName || data.owner}. Products are managed on the <Link to="/products">Products</Link> page.
+                </div>
+            )}
 
             {!data ? (
                 <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Loading…</p>
@@ -454,17 +366,22 @@ export default function TicketMenusPage() {
                     <div className="card" style={{ padding: 18, minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }}>
                         {selected === ALL ? (
                             <>
-                                <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>All products</h2>
+                                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                                    <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>All products</h2>
+                                    <Link to="/products" className="btn-ghost btn-sm" style={{ marginLeft: "auto" }}>
+                                        <Icon name="tag" size={14} /> Manage products
+                                    </Link>
+                                </div>
                                 <ProductRows
                                     rows={products}
                                     all={products}
                                     services={services}
                                     sellers={sellers}
                                     scope={ALL}
-                                    onEdit={(p) => setModal({ kind: "product", item: p })}
+                                    canEdit={canEdit}
                                     onToggle={toggleProduct}
                                     onMove={moveProduct}
-                                    onDelete={askDeleteProduct}
+                                    onTakeOut={askTakeOut}
                                 />
                             </>
                         ) : service ? (
@@ -516,18 +433,15 @@ export default function TicketMenusPage() {
                                             services={services}
                                             sellers={sellers}
                                             scope={selected}
-                                            onEdit={(p) => setModal({ kind: "product", item: p })}
+                                            canEdit={canEdit}
                                             onToggle={toggleProduct}
                                             onMove={moveProduct}
-                                            onDelete={askDeleteProduct}
+                                            onTakeOut={askTakeOut}
                                         />
                                         {canEdit && <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                                            <button className="btn-primary" onClick={() => setModal({ kind: "product", preset: [selected] })}>
-                                                <Icon name="plus" /> New product here
-                                            </button>
-                                            {products.some((p) => !p.services.includes(selected)) && (
-                                                <select className="input" style={{ maxWidth: 260 }} value="" onChange={(e) => addExisting(e.target.value)}>
-                                                    <option value="">Add an existing product…</option>
+                                            {products.some((p) => !p.services.includes(selected)) ? (
+                                                <select className="input" style={{ maxWidth: 280 }} value="" onChange={(e) => addExisting(e.target.value)}>
+                                                    <option value="">Add a product to this menu…</option>
                                                     {products
                                                         .filter((p) => !p.services.includes(selected))
                                                         .map((p) => (
@@ -536,7 +450,12 @@ export default function TicketMenusPage() {
                                                             </option>
                                                         ))}
                                                 </select>
+                                            ) : (
+                                                <span style={{ fontSize: 12, color: "var(--text-dim)" }}>Every product is already in this menu.</span>
                                             )}
+                                            <Link to="/products" className="btn-ghost btn-sm">
+                                                <Icon name="plus" size={14} /> New product
+                                            </Link>
                                         </div>}
                                     </>
                                 ) : (
@@ -573,21 +492,9 @@ export default function TicketMenusPage() {
                     <ServiceForm initial={modal.item ? { ...emptyService, ...modal.item } : emptyService} isNew={!modal.item} pingVars={data.pingVars} onSave={saveService} saving={saving} />
                 </Modal>
             )}
-            {modal?.kind === "product" && (
-                <Modal title={modal.item ? `Edit "${modal.item.name}"` : "New product"} onClose={() => setModal(null)}>
-                    <ProductForm
-                        initial={modal.item ? { ...emptyProduct(), ...modal.item } : emptyProduct(modal.preset || (service ? [service.key] : []))}
-                        isNew={!modal.item}
-                        services={services}
-                        sellers={sellers}
-                        onSave={saveProduct}
-                        saving={saving}
-                    />
-                </Modal>
-            )}
-            {modal?.kind === "settings" && (
-                <Modal title="Other & sellers" onClose={() => setModal(null)} width={640}>
-                    <SettingsForm initial={data} onSave={(body) => run(() => api.put("/ticket-menus/settings", body))} saving={saving} />
+            {modal?.kind === "other" && (
+                <Modal title={'"Other" option'} onClose={() => setModal(null)} width={640}>
+                    <OtherForm initial={data.other} onSave={(body) => run(() => api.put("/ticket-menus/settings", body))} saving={saving} />
                 </Modal>
             )}
 

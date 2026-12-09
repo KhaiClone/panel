@@ -240,8 +240,14 @@ const IMPORT = {
             const made = await call("shop", "POST", "/ext/products", { name: "From /menu", services: ["buy"] });
             assert.strictEqual(made.json.name, "From /menu");
             assert.strictEqual(notified.length, before, "the shop's own change: no refresh");
-            await call("", "PUT", `/page/products/${made.json.id}`, { name: "Renamed" });
+            // The panel page composes menus only (products are their own page now):
+            // it toggles a product's menu membership / shown flag, and that refreshes.
+            await call("", "PUT", `/page/products/${made.json.id}/menus`, { enabled: false });
             assert.strictEqual(notified.length, before + 1);
+            // …and it can no longer create/rename products or touch sellers — those
+            // routes are gone from the panel router (Products page / owner-only Sellers).
+            assert.strictEqual((await call("", "POST", "/page/products", { name: "x" })).status, 404, "panel does not create products");
+            assert.strictEqual((await call("", "POST", "/page/sellers", { id: "1".repeat(18) })).status, 404, "panel does not touch sellers");
             assert.strictEqual((await call("shop", "PUT", "/ext/services/buy", { emoji: "nope" })).status, 400);
         } finally {
             server.closeAllConnections();
