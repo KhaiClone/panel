@@ -121,6 +121,8 @@ const releases = []; // { token, failed }
 stub("services/proxyPool", {
     acquire: async (token) => ({ agent: null, release: (o = {}) => releases.push({ token, failed: !!o.failed }) }),
     agentForKey: async () => null,
+    activeRoutes: async () => [],
+    homeRoute: () => null,
 });
 const webhooks = [];
 stub("services/callbackService", { send: (url, botId, event) => webhooks.push(event) });

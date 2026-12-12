@@ -81,7 +81,7 @@ router.get("/control", async (req, res, next) => {
     }
 });
 
-/** PATCH /api/quests/control/settings { run: {enabled,days,time}, enroll: {enabled,time}, concurrency, accountDelaySec } */
+/** PATCH /api/quests/control/settings { run: {enabled,days,time}, enroll: {enabled,time}, parallelLimit, accountDelaySec, disabledTaskTypes } */
 router.patch("/control/settings", async (req, res, next) => {
     try {
         await questSettings.update(req.body || {});

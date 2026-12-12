@@ -130,6 +130,8 @@ stub("services/proxyPool", {
     },
     agentForKey: async () => AGENT,
     routeForKey: async (key, { exclude = [] } = {}) => ROUTES.find((r) => !exclude.includes(r.id)) ?? null,
+    activeRoutes: async () => [],
+    homeRoute: () => null,
 });
 // The 60 s "one more go" timers are kept to be fired by hand; the rest run for real.
 const realSetTimeout = setTimeout;

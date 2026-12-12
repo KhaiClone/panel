@@ -25,6 +25,7 @@ const db = require("../db");
 const questService = require("./questService");
 const questSettings = require("./questSettings");
 const proxyPool = require("./proxyPool");
+const routeSlots = require("./routeSlots");
 const lifecycle = require("./lifecycle");
 const callbacks = require("./callbackService");
 const shopOrders = require("./autoShopOrders");
@@ -455,8 +456,9 @@ const EGRESS_RETRY_DELAY_SEC = 60;
  * arnto-auto hears run_start (every quest about to run), quest_done, then run_end —
  * all with the pass's `runId`, so its order feed keeps one message per account per
  * pass, and the run again after an egress retry lands in the same message.
+ * `route` is the egress route runBatch gave this account (null = the sticky pick).
  */
-async function _runAccount(rec, abort, { canRetry = false, runId = null } = {}) {
+async function _runAccount(rec, abort, { canRetry = false, runId = null, route = null } = {}) {
     const token = _decrypt(rec);
     if (!token) {
         const failure = { status: "token_dead", error: "Could not decrypt the stored token (secret changed?)." };
@@ -465,7 +467,7 @@ async function _runAccount(rec, abort, { canRetry = false, runId = null } = {}) 
     }
     // Hold the egress lease for the whole pass — the pool will not rotate this
     // proxy's IP while it is out (see proxyPool.acquire).
-    const lease = await proxyPool.acquire(token);
+    const lease = await proxyPool.acquire(token, { route });
     let egressFailed = false;
     let ok = false;
     let completed = 0;
@@ -601,8 +603,10 @@ async function _runAccount(rec, abort, { canRetry = false, runId = null } = {}) 
 }
 
 /**
- * One pass over the active subscribers (or just `accountIds`), `concurrency` accounts
- * at a time. `progress` is filled in as it goes, for the status on /quests.
+ * One pass over the active subscribers (or just `accountIds`): one account per egress
+ * route at a time (routeSlots.js — 3 nodes + 1 proxy = 4 at once), at most
+ * `parallelLimit` when the owner set one. `progress` is filled in as it goes, for the
+ * status on /quests (`parallel` = accounts being worked on side by side right now).
  */
 // A pass or scan works from the list it took at its start and can take hours: an
 // account is read again at its turn, so a token replaced meanwhile (Update token on
@@ -614,33 +618,34 @@ async function runBatch(abort = { stopped: false }, { accountIds = null, progres
     const settings = await questSettings.get();
     let accts = await listActive();
     if (accountIds) accts = accts.filter((r) => accountIds.includes(r.accountId));
-    Object.assign(progress, { total: accts.length, done: 0, processed: 0, completed: 0, failed: [] });
+    Object.assign(progress, { total: accts.length, done: 0, processed: 0, completed: 0, failed: [], parallel: 0 });
 
-    // Every account once; one whose egress route died is queued again at the end, once.
-    const queue = accts.map((rec) => ({ rec, retried: false, notBefore: 0 }));
     // Names this pass to arnto-auto (run_start / quest_done / run_end).
     const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    let next = 0;
-    const worker = async () => {
-        while (!abort.stopped && next < queue.length) {
-            const item = queue[next++];
-            if (item.notBefore > Date.now()) await _gap((item.notBefore - Date.now()) / 1000, abort);
-            if (abort.stopped) break;
-            const rec = await _fresh(item.rec);
-            const r = await _runAccount(rec, abort, { canRetry: !item.retried, runId });
+    await routeSlots.run({
+        // Every account once; one whose egress route died is queued again at the end, once.
+        jobs: accts.map((rec) => ({ rec, retried: false, notBefore: 0 })),
+        routes: () => proxyPool.activeRoutes("quest"),
+        // The route the account's token sticks to — the IP it goes out from on every
+        // other run (single quests, the enroll scan). Worked out at each pick, against
+        // the pool as it is then.
+        homeOf: (job, ids) => proxyPool.homeRoute(_decrypt(job.rec) ?? job.rec.accountId, ids),
+        limit: settings.parallelLimit,
+        gapSec: settings.accountDelaySec,
+        abort,
+        onSlots: (n) => (progress.parallel = n),
+        run: async (job, route) => {
+            const rec = await _fresh(job.rec);
+            const r = await _runAccount(rec, abort, { canRetry: !job.retried, runId, route });
             progress.completed += r.completed;
-            if (r.retry) {
-                queue.push({ rec, retried: true, notBefore: Date.now() + EGRESS_RETRY_DELAY_SEC * 1000 });
-            } else {
-                progress.done++;
-                if (r.ok) progress.processed++;
-                if (r.failure) progress.failed.push({ accountId: rec.accountId, username: rec.username, ...r.failure });
-            }
-            if (next < queue.length) await _gap(settings.accountDelaySec, abort);
-        }
-    };
-    const workers = Math.max(1, Math.min(settings.concurrency, accts.length));
-    await Promise.all(Array.from({ length: workers }, worker));
+            if (r.retry) return { rec, retried: true, notBefore: Date.now() + EGRESS_RETRY_DELAY_SEC * 1000 };
+            progress.done++;
+            if (r.ok) progress.processed++;
+            if (r.failure) progress.failed.push({ accountId: rec.accountId, username: rec.username, ...r.failure });
+            return null;
+        },
+    });
+    progress.parallel = 0;
     return {
         processed: progress.processed,
         completed: progress.completed,
@@ -912,10 +917,11 @@ const busy = () => ({ run: !!currentRun, enroll: !!currentEnroll });
 /** Everything the scheduler card on /quests shows. */
 async function status() {
     const s = await questSettings.get();
-    const [lastRunDate, lastEnrollDate, subscribers] = await Promise.all([
+    const [lastRunDate, lastEnrollDate, subscribers, routes] = await Promise.all([
         db.get(LAST_RUN_KEY),
         db.get(LAST_ENROLL_KEY),
         listActive().then((l) => l.length),
+        proxyPool.activeRoutes("quest").then((l) => l.length),
     ]);
     const view = (r) =>
         r && {
@@ -930,6 +936,10 @@ async function status() {
         run: {
             current: view(currentRun),
             accounts: [...activeIds.values()],
+            // Accounts a pass works on side by side: one per egress route, no route =
+            // one going out directly, capped by the owner's limit.
+            parallel: Math.min(Math.max(1, routes), s.parallelLimit > 0 ? s.parallelLimit : Infinity),
+            routes,
             lastDate: lastRunDate ?? null,
             last: lastResult.run,
             nextAt: s.paused || !s.run.enabled ? null : nextAt(s.run.days, s.run.time, lastRunDate),

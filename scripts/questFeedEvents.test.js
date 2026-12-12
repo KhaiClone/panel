@@ -105,7 +105,12 @@ stub("services/questEngine", {
         getTaskType: (q) => q.taskType,
     },
 });
-stub("services/proxyPool", { acquire: async () => ({ agent: null, release: () => {} }), agentForKey: async () => null });
+stub("services/proxyPool", {
+    acquire: async () => ({ agent: null, release: () => {} }),
+    agentForKey: async () => null,
+    activeRoutes: async () => [],
+    homeRoute: () => null,
+});
 const webhooks = [];
 stub("services/callbackService", { send: (url, botId, event, busCmd) => webhooks.push({ ...event, busCmd }) });
 stub("services/lifecycle", { guard: (fn) => fn, isActive: () => true });

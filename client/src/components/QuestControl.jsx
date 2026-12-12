@@ -39,7 +39,7 @@ const fmtClock = (ms) =>
 const draftOf = (s) => ({
     run: { enabled: s.run.enabled, days: [...s.run.days], time: s.run.time },
     enroll: { enabled: s.enroll.enabled, time: s.enroll.time },
-    concurrency: s.concurrency,
+    parallelLimit: s.parallelLimit,
     accountDelaySec: s.accountDelaySec,
     // Sorted so an unchanged list never reads as a pending edit (sameDraft is a
     // plain JSON compare).
@@ -90,6 +90,7 @@ function Progress({ label, cur, accounts, onStop, busy }) {
                 <span style={{ fontSize: 12, color: "var(--text-muted)", flex: 1, minWidth: 160 }}>
                     {cur.done}/{cur.total} account(s)
                     {cur.completed != null && ` · ${cur.completed} quest(s) done`}
+                    {cur.parallel > 1 && ` · ${cur.parallel} at a time`}
                     {` · ${cur.trigger === "manual" ? "started manually" : "scheduled"} ${fmtClock(cur.startedAt)}`}
                 </span>
                 {!cur.stopping && onStop && (
@@ -247,7 +248,8 @@ export default function QuestControl({ runningCount = 0, waitingCount = 0, onCha
             title: "Run all monthly accounts now?",
             message:
                 `Runs every available quest for all ${st.subscribers} active monthly subscriber(s), ` +
-                `${s.concurrency} at a time.\n\nThis is extra — the scheduled run still happens at its time ` +
+                `${Math.min(st.run.parallel ?? 1, st.subscribers || 1)} at a time (one per egress route).\n\n` +
+                "This is extra — the scheduled run still happens at its time " +
                 "(and then only picks up whatever is left).",
             confirmText: "Run now",
             danger: false,
@@ -410,15 +412,25 @@ export default function QuestControl({ runningCount = 0, waitingCount = 0, onCha
                         </Section>
 
                         <Section title="Pace">
+                            <p style={{ margin: "-2px 0 2px", fontSize: 11.5, color: "var(--text-dim)", lineHeight: 1.6 }}>
+                                A monthly pass runs one account per egress route at a time — every node and proxy
+                                Auto Quest uses on the Proxies page. Now:{" "}
+                                <b style={{ color: "var(--text)" }}>
+                                    {st.run.routes
+                                        ? `${st.run.routes} route(s) → ${st.run.parallel} account(s) at a time`
+                                        : "no egress route — 1 account at a time, from the panel's own IP"}
+                                </b>
+                                . An account keeps its usual route; it borrows a free one only while its own is busy.
+                            </p>
                             <div className="form-group" style={{ maxWidth: 200 }}>
-                                <label className="label">Accounts in parallel (1–10)</label>
+                                <label className="label">Most accounts at a time (0 = no limit)</label>
                                 <input
                                     className="input"
                                     type="number"
-                                    min={1}
-                                    max={10}
-                                    value={draft.concurrency}
-                                    onChange={(e) => setDraft((d) => ({ ...d, concurrency: e.target.value === "" ? "" : Number(e.target.value) }))}
+                                    min={0}
+                                    max={50}
+                                    value={draft.parallelLimit}
+                                    onChange={(e) => setDraft((d) => ({ ...d, parallelLimit: e.target.value === "" ? "" : Number(e.target.value) }))}
                                 />
                             </div>
                             <div className="form-group" style={{ maxWidth: 200 }}>

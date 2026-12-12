@@ -18,6 +18,11 @@ const { SUPPORTED_TASKS, TASK_TYPES } = require("./questTasks");
 //             failing (e.g. WATCH_VIDEO). A disabled type is never enrolled or
 //             run, on single-quest OR monthly accounts — the completer skips it
 //             (questEngine `taskAllowed`), so no five-minute stall loop on it.
+//    parallelLimit  a monthly pass runs one account per egress route at a time
+//             (routeSlots.js), so it grows with the pool on /proxies by itself;
+//             this only caps it (0 = no cap). It replaced `concurrency`, a number
+//             typed here that left the pass at 1 on the live panel whatever the
+//             pool held — a stored `concurrency` is dropped, not read as a cap.
 //
 //  Times are Asia/Ho_Chi_Minh, which has no DST — questMonthly relies on that.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -39,9 +44,8 @@ const DEFAULTS = {
     pausedAt: null,
     run: { enabled: true, days: [2, 6], time: _hourEnv("MONTHLY_RUN_HOUR", 9) }, // Tue, Sat
     enroll: { enabled: true, time: _hourEnv("MONTHLY_ENROLL_HOUR", 3) },
-    // Monthly accounts worked on at the same time. A pass is sequential by default,
-    // and one account can take an hour or more, so a long list can run all day.
-    concurrency: 1,
+    // Most monthly accounts worked on at the same time; 0 = one per egress route.
+    parallelLimit: 0,
     // Pause between two accounts in a monthly pass / enroll scan.
     accountDelaySec: 3,
     // Task types the owner turned off; empty = every supported type runs.
@@ -61,9 +65,11 @@ function _merge(stored) {
     const disabled = Array.isArray(s.disabledTaskTypes)
         ? [...new Set(s.disabledTaskTypes.filter((t) => KNOWN_TASK_TYPES.has(t)))]
         : [...DEFAULTS.disabledTaskTypes];
+    const rest = { ...s };
+    delete rest.concurrency; // the old per-pass number, see parallelLimit
     return {
         ...DEFAULTS,
-        ...s,
+        ...rest,
         run: { ...DEFAULTS.run, ...(s.run || {}) },
         enroll: { ...DEFAULTS.enroll, ...(s.enroll || {}) },
         disabledTaskTypes: disabled,
@@ -114,7 +120,8 @@ async function update(patch = {}) {
         if (e.enabled !== undefined) next.enroll.enabled = !!e.enabled;
         if (e.time !== undefined) next.enroll.time = _time(e.time, "Enroll time");
     }
-    if (patch.concurrency !== undefined) next.concurrency = _int(patch.concurrency, 1, 10, "Accounts running in parallel");
+    if (patch.parallelLimit !== undefined)
+        next.parallelLimit = _int(patch.parallelLimit, 0, 50, "Most accounts in parallel (0 = one per route)");
     if (patch.accountDelaySec !== undefined)
         next.accountDelaySec = _int(patch.accountDelaySec, 0, 300, "Pause between two accounts (seconds)");
     if (patch.disabledTaskTypes !== undefined) {

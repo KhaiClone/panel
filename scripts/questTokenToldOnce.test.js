@@ -81,7 +81,12 @@ stub("services/questEngine", {
     warmBuildNumber: () => {},
     _fields: { isEnrolled: () => true, isCompleted: () => false, isCompletable: () => true, getQuestName: () => "", getTaskType: () => "" },
 });
-stub("services/proxyPool", { acquire: async () => ({ agent: null, release: () => {} }), agentForKey: async () => null });
+stub("services/proxyPool", {
+    acquire: async () => ({ agent: null, release: () => {} }),
+    agentForKey: async () => null,
+    activeRoutes: async () => [],
+    homeRoute: () => null,
+});
 const webhooks = [];
 stub("services/callbackService", { send: (url, botId, event) => webhooks.push(event) });
 stub("services/lifecycle", { guard: (fn) => fn, isActive: () => true });

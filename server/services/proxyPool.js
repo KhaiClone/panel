@@ -184,6 +184,20 @@ function _hash(str) {
     return h;
 }
 
+/**
+ * The ids of the routes `feature` draws from right now — the tier acquire() would
+ * pick from, in its order. Empty when there is none (acquire() then goes direct).
+ * The monthly Auto Quest pass runs one account per route (routeSlots.js).
+ */
+async function activeRoutes(feature = "quest") {
+    return ((await _tiers(feature)).find((t) => t.length) ?? []).map((e) => e.id);
+}
+
+/** The id in `routes` (an activeRoutes() list) that `key` sticks to — the one acquire() picks unasked. */
+function homeRoute(key, routes) {
+    return routes.length ? routes[_hash(String(key)) % routes.length] : null;
+}
+
 /** What the pool looks like right now — for the settings UI. */
 async function describePool(feature = "quest") {
     const s = await featureSettings(feature);
@@ -255,14 +269,18 @@ const NO_PROXY = { agent: null, source: null, proxyUrl: () => null, release: () 
  *
  * `exclude` skips entries by id (lease.source.id) — for a caller retrying after an
  * entry could not reach the target. Excluding a whole tier falls through to the next.
+ *
+ * `route` asks for one entry by id instead of the sticky pick — the monthly pass gives
+ * each of its parallel accounts a route of its own. A route that has left the pool
+ * meanwhile falls back to the sticky pick, never to going out directly.
  */
-async function acquire(key, { feature = "quest", exclude = [] } = {}) {
+async function acquire(key, { feature = "quest", exclude = [], route = null } = {}) {
     const skip = new Set(exclude);
     const tiers = (await _tiers(feature)).map((t) => t.filter((e) => !skip.has(e.id)));
     const pool = tiers.find((t) => t.length);
     if (!pool) return NO_PROXY;
 
-    const entry = pool[_hash(String(key)) % pool.length];
+    const entry = (route && pool.find((e) => e.id === route)) || pool[_hash(String(key)) % pool.length];
     // Several runs can share one proxy (parallel monthly accounts, overlapping
     // orders). Only the first may rotate it — for the others it IS mid-run.
     const wasIdle = !isBusy(entry.id);
@@ -342,6 +360,8 @@ module.exports = {
     featureSettings,
     updateSettings,
     describePool,
+    activeRoutes,
+    homeRoute,
     proxyNodes,
     pickProxyNode,
     acquire,

@@ -75,7 +75,18 @@ stub("services/questEngine", {
     warmBuildNumber: () => {},
     _fields: { isEnrolled: () => true, isCompleted: () => true, isCompletable: () => true, getQuestName: () => "", getTaskType: () => "" },
 });
-stub("services/proxyPool", { acquire: async () => ({ agent: null, release: () => {} }), agentForKey: async () => null });
+// No egress route unless a test sets some: a pass then runs one account at a time.
+let ROUTES = [];
+const leasedOn = []; // { token, route } per acquire()
+stub("services/proxyPool", {
+    acquire: async (token, { route = null } = {}) => {
+        leasedOn.push({ token, route });
+        return { agent: null, release: () => {} };
+    },
+    agentForKey: async () => null,
+    activeRoutes: async () => ROUTES,
+    homeRoute: (key, ids) => (ids.length ? ids[0] : null),
+});
 const webhooks = [];
 stub("services/callbackService", { send: (url, botId, event) => webhooks.push(event) });
 stub("services/lifecycle", { guard: (fn) => fn, isActive: () => true });
@@ -258,11 +269,46 @@ const test = async (name, fn) => {
     await test("parallel failures are all kept", async () => {
         await db.create("quest_monthly", { ...(await db.findOne("quest_monthly", { accountId: "111" })), accountId: "222", username: "nghi" });
         await db.create("quest_monthly", { ...(await db.findOne("quest_monthly", { accountId: "111" })), accountId: "333", username: "tam" });
-        await questSettings.update({ concurrency: 3 });
+        // Three egress routes: the three accounts run side by side, one per route.
+        ROUTES = ["r1", "r2", "r3"];
+        leasedOn.length = 0;
         await questMonthly.runBatch();
         const errors = await db.get("quest_monthly_outcome");
         assert.deepStrictEqual(Object.keys(errors).sort(), ["111", "222", "333"]);
-        await questSettings.update({ concurrency: 1 });
+        assert.deepStrictEqual(leasedOn.map((l) => l.route).sort(), ["r1", "r2", "r3"]);
+        ROUTES = [];
+    });
+
+    await test("the scheduler card says how many run at a time; a stored concurrency is dropped", async () => {
+        // What the live panel has stored: the old typed number, 1. A fresh copy of the
+        // module (the shared one has its settings cached) must not read it as a cap.
+        const stored = { ...store.get("quest_settings") };
+        store.set("quest_settings", { ...stored, concurrency: 1 });
+        delete store.get("quest_settings").parallelLimit;
+        const settingsPath = require.resolve("../server/services/questSettings");
+        const shared = require.cache[settingsPath];
+        delete require.cache[settingsPath];
+        const fresh = require(settingsPath);
+        require.cache[settingsPath] = shared;
+        const read = await fresh.get();
+        assert.strictEqual("concurrency" in read, false);
+        assert.strictEqual(read.parallelLimit, 0);
+        await fresh.update({ accountDelaySec: read.accountDelaySec });
+        assert.strictEqual("concurrency" in store.get("quest_settings"), false, "a save drops it from the database too");
+        store.set("quest_settings", stored);
+        ROUTES = ["r1", "r2", "r3", "r4"];
+        let st = await questMonthly.status();
+        assert.strictEqual(st.run.routes, 4);
+        assert.strictEqual(st.run.parallel, 4);
+        await questSettings.update({ parallelLimit: 2 });
+        st = await questMonthly.status();
+        assert.strictEqual(st.run.parallel, 2);
+        ROUTES = [];
+        await questSettings.update({ parallelLimit: 0 });
+        st = await questMonthly.status();
+        assert.strictEqual(st.run.routes, 0);
+        assert.strictEqual(st.run.parallel, 1, "no route: one at a time, going out directly");
+        await assert.rejects(questSettings.update({ parallelLimit: -1 }), /0–50/);
     });
 
     await test("removing the plan drops its error", async () => {
