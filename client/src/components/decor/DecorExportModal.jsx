@@ -2,12 +2,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon, Modal, Notice } from "../ui";
 import { fmtNum } from "../../utils/format";
 import { createLoader, renderTheme, toBlob } from "./exportImage";
+import { cardPrice, inRange, parsePrice, sortEntries } from "./exportPrices";
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Decors page → a theme's "Export image": the section drawn like the decor
 //  site (exportImage.js) at a chosen resolution, ready to download or paste
 //  into Discord. Redraws on every option change; pictures are fetched once
-//  per dialog.
+//  per dialog. The price choices (shop / Discord price, way, order, price
+//  range) are the decor site's toolbar, so a picture matches the site
+//  (exportPrices.js).
 // ─────────────────────────────────────────────────────────────────────────────
 
 const COLUMNS = [3, 4, 5, 6];
@@ -15,6 +18,12 @@ const SCALES = [[1, "1×"], [2, "2×"], [3, "3×"]];
 const ROWS = [[0, "All in one"], [2, "2 rows"], [3, "3 rows"], [4, "4 rows"], [6, "6 rows"]];
 const FORMATS = [["png", "PNG"], ["jpeg", "JPEG (smaller)"]];
 const LANGS = [["vi", "Vietnamese (like the decor site)"], ["en", "English"]];
+// The decor site's toolbar, the same choices (exportPrices.js).
+const SOURCES = [["shop", "Shop price"], ["discord", "Discord price"]];
+const WAYS = [["all", "Any way (From …)"], ["loginWithNitro", "Login (with Nitro)"], ["loginWithoutNitro", "Login (no Nitro)"], ["gift", "Gift"]];
+const ORDERS = [["page", "As on the page"], ["priceAsc", "Price low → high"], ["priceDesc", "Price high → low"], ["name", "Name A → Z"]];
+const RANGES = [[null, 50000, "Under 50k"], [50000, 100000, "50k – 100k"], [100000, 200000, "100k – 200k"], [200000, null, "Over 200k"]];
+const fmtInput = (n) => (n == null ? "" : n.toLocaleString("en-US"));
 const DISCORD_LIMIT = 10 * 1024 * 1024; // upload limit without Nitro
 
 const fmtSize = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -38,9 +47,9 @@ function Chips({ options, value, onChange }) {
     );
 }
 
-function Option({ label, hint, children }) {
+function Option({ label, hint, wide, children }) {
     return (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0, ...(wide ? { gridColumn: "1 / -1" } : {}) }}>
             <span style={{ fontSize: 12, fontWeight: 500, color: "var(--text-muted)" }}>{label}</span>
             {children}
             {hint && <span style={{ fontSize: 11, color: "var(--text-dim)", lineHeight: 1.5 }}>{hint}</span>}
@@ -57,6 +66,11 @@ export default function DecorExportModal({ section, saleOf, onClose }) {
     const [lang, setLang] = useState("vi");
     const [withHeader, setWithHeader] = useState(true);
     const [skipOff, setSkipOff] = useState(true);
+    const [source, setSource] = useState("shop");
+    const [way, setWay] = useState("all");
+    const [order, setOrder] = useState("page");
+    const [minText, setMinText] = useState("");
+    const [maxText, setMaxText] = useState("");
     const [state, setState] = useState({ busy: true, done: 0, total: 0, error: "", images: [], missing: 0 });
     const [copied, setCopied] = useState(-1);
     const [copyError, setCopyError] = useState("");
@@ -71,10 +85,33 @@ export default function DecorExportModal({ section, saleOf, onClose }) {
     }, [onClose]);
 
     const isOther = section.key === "__other";
-    const all = useMemo(() => section.items.map((decor) => ({ decor, ...saleOf(decor) })), [section, saleOf]);
-    const entries = useMemo(() => (skipOff ? all.filter((e) => e.on) : all), [all, skipOff]);
-    const offCount = all.length - all.filter((e) => e.on).length;
-    const noPrice = entries.filter((e) => e.on && !e.from).length;
+    // A typed bound that is not a price is ignored (and its box turns red).
+    const minParsed = parsePrice(minText);
+    const maxParsed = parsePrice(maxText);
+    const min = Number.isNaN(minParsed) ? null : minParsed;
+    const max = Number.isNaN(maxParsed) ? null : maxParsed;
+    const hasRange = min !== null || max !== null;
+
+    // `on` = drawn as for sale: sold at all, or sold this way once a way is picked.
+    const all = useMemo(
+        () => section.items.map((decor) => {
+            const price = cardPrice(decor, saleOf(decor), source, way);
+            return { decor, price, on: price.kind !== "off" };
+        }),
+        [section, saleOf, source, way],
+    );
+    const entries = useMemo(() => {
+        const kept = all.filter((e) => (!skipOff || e.on) && inRange(e.price.value, min, max));
+        return sortEntries(kept, order);
+    }, [all, skipOff, min, max, order]);
+    const offCount = all.filter((e) => !e.on).length;
+    // Only the shop's prices come from tiers; a Discord price missing is drawn "—".
+    const noPrice = source === "shop" ? entries.filter((e) => e.on && !e.price.value).length : 0;
+    const setRange = (lo, hi) => {
+        setMinText(fmtInput(lo));
+        setMaxText(fmtInput(hi));
+    };
+    const rangeKey = hasRange ? `${min}-${max}` : "";
     const baseName = isOther ? "other-decors" : slug(section.cat.name);
     const ext = format === "jpeg" ? "jpg" : "png";
     const fileName = (i) => (state.images.length > 1 ? `${baseName}-${i + 1}.${ext}` : `${baseName}.${ext}`);
@@ -162,10 +199,52 @@ export default function DecorExportModal({ section, saleOf, onClose }) {
         <Modal title={`Export image — ${title}`} onClose={onClose} width={860}>
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
                 <p style={{ fontSize: 12, color: "var(--text-muted)", margin: 0 }}>
-                    The theme as the decor site shows it, drawn at full sharpness — no zooming out. Uses the {fmtNum(all.length)} decor shown in this section, so the page&apos;s filters apply.
+                    The theme as the decor site shows it, drawn at full sharpness — no zooming out. Uses the {fmtNum(all.length)} decor shown in this section, so the page&apos;s filters apply
+                    {entries.length !== all.length ? <> — {fmtNum(entries.length)} of them on the picture with the choices below.</> : "."}
                 </p>
 
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14 }}>
+                    <Option label="Price on the cards" hint="Discord price: Discord's own price with and without Nitro on each card, like the decor site's Discord-price switch.">
+                        <Chips options={SOURCES} value={source} onChange={setSource} />
+                    </Option>
+                    <Option label="Way" hint="One way: that way's price on every card; decor not sold that way are left out.">
+                        <Chips options={WAYS} value={way} onChange={setWay} />
+                    </Option>
+                    <Option label="Order">
+                        <Chips options={ORDERS} value={order} onChange={setOrder} />
+                    </Option>
+                    <Option label="Price range" hint="The price on the card decides; decor without one are left out. Type 50k, 1.5m or 50,000." wide>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                            {[[minText, setMinText, minParsed, "From"], [maxText, setMaxText, maxParsed, "To"]].map(([text, set, parsed, ph], i) => (
+                                <span key={ph} style={{ display: "contents" }}>
+                                    {i > 0 && <span style={{ color: "var(--text-muted)" }}>–</span>}
+                                    <input
+                                        className="input"
+                                        style={{ width: 110, padding: "6px 10px", fontSize: 12, ...(Number.isNaN(parsed) ? { borderColor: "var(--danger)" } : {}) }}
+                                        value={text}
+                                        onChange={(e) => set(e.target.value)}
+                                        onBlur={() => parsed !== null && !Number.isNaN(parsed) && set(fmtInput(parsed))}
+                                        placeholder={ph}
+                                        inputMode="numeric"
+                                        aria-label={`Price ${ph.toLowerCase()}`}
+                                    />
+                                </span>
+                            ))}
+                            <span style={{ fontSize: 12, color: "var(--text-muted)" }}>VND</span>
+                            <span style={{ width: 8 }} />
+                            <Chips
+                                options={RANGES.map(([lo, hi, label]) => [`${lo}-${hi}`, label])}
+                                value={rangeKey}
+                                onChange={(key) => {
+                                    const [lo, hi] = RANGES.find(([a, b]) => `${a}-${b}` === key);
+                                    // Picking the range already set clears it.
+                                    if (key === rangeKey) setRange(null, null);
+                                    else setRange(lo, hi);
+                                }}
+                            />
+                            {hasRange && <button type="button" className="btn-ghost btn-sm" onClick={() => setRange(null, null)}>Clear</button>}
+                        </div>
+                    </Option>
                     <Option label="Cards per row">
                         <Chips options={COLUMNS.map((n) => [n, String(n)])} value={columns} onChange={setColumns} />
                     </Option>
@@ -188,7 +267,7 @@ export default function DecorExportModal({ section, saleOf, onClose }) {
                         </label>
                         <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--text-muted)" }}>
                             <input type="checkbox" checked={!skipOff} onChange={(e) => setSkipOff(!e.target.checked)} />
-                            Decor not for sale{offCount ? ` (${fmtNum(offCount)})` : ""}
+                            {way === "all" ? "Decor not for sale" : "Decor not sold this way"}{offCount ? ` (${fmtNum(offCount)})` : ""}
                         </label>
                     </Option>
                 </div>
@@ -204,7 +283,13 @@ export default function DecorExportModal({ section, saleOf, onClose }) {
                 {copyError && <Notice tone="danger">{copyError}</Notice>}
 
                 {!entries.length ? (
-                    <Notice tone="warning">Nothing to draw: every decor in this section is not for sale. Tick &quot;Decor not for sale&quot; to draw them anyway.</Notice>
+                    <Notice tone="warning">
+                        {hasRange
+                            ? "Nothing to draw: no decor in this section has a price in that range."
+                            : way === "all"
+                                ? "Nothing to draw: every decor in this section is not for sale. Tick \"Decor not for sale\" to draw them anyway."
+                                : "Nothing to draw: no decor in this section is sold this way. Tick \"Decor not sold this way\" to draw them anyway."}
+                    </Notice>
                 ) : state.busy ? (
                     <div style={{ padding: 30, textAlign: "center", color: "var(--text-muted)", fontSize: 13 }}>
                         {state.total && state.done < state.total ? `Loading pictures… ${fmtNum(state.done)} / ${fmtNum(state.total)}` : "Drawing the picture…"}

@@ -28,7 +28,11 @@ const BANNER_GAP = 18;
 const INFO_PAD_X = 16;
 const NAME_LINE = 13 * 1.4;
 const PRICE_LINE = 22.4;
-const infoHeight = (lines) => 1 + 14 + lines * NAME_LINE + 8 + PRICE_LINE + 16;
+// Discord prices, every way: .price-lines = two .price-line rows (13px × 1.6) with 2 between.
+const DISCORD_LINE = 13 * 1.6;
+const priceHeight = (priceLines) => (priceLines === 2 ? DISCORD_LINE * 2 + 2 : PRICE_LINE);
+const infoHeight = (lines, priceLines = 1) => 1 + 14 + lines * NAME_LINE + 8 + priceHeight(priceLines) + 16;
+const priceLinesOf = (entry) => (entry.price?.kind === "discord" ? 2 : 1);
 
 const C = {
     bg: "#09090f",
@@ -37,6 +41,7 @@ const C = {
     text: "#e4e4f0",
     muted: "#7070a0",
     price: "#9d5cf6",
+    discord: "#949cf7", // the site's --discord-light: Discord's prices, apart from the shop's
     preview: "#1e1f22",
     glow: "rgba(124, 58, 237, 0.18)",
 };
@@ -56,8 +61,16 @@ const font = (weight, size, style = "") => `${style} ${weight} ${size}px Inter, 
  * own screens stay English (rule 29); this is content, like a composed message.
  */
 export const PICTURE_TEXT = {
-    vi: { from: "Từ", off: "Ngừng bán", other: "Khác", money: (n) => `${Math.round(n).toLocaleString("en-US").replace(/,/g, ".")}đ` },
-    en: { from: "From", off: "Not for sale", other: "Other", money },
+    vi: {
+        from: "Từ", off: "Ngừng bán", other: "Khác", nitro: "Có Nitro", plain: "Không Nitro", none: "—",
+        ways: { loginWithNitro: "Login có Nitro", loginWithoutNitro: "Login không Nitro", gift: "Gift" },
+        money: (n) => `${Math.round(n).toLocaleString("en-US").replace(/,/g, ".")}đ`,
+    },
+    en: {
+        from: "From", off: "Not for sale", other: "Other", nitro: "With Nitro", plain: "No Nitro", none: "—",
+        ways: { loginWithNitro: "Login (Nitro)", loginWithoutNitro: "Login (no Nitro)", gift: "Gift" },
+        money,
+    },
 };
 
 // Browsers refuse canvases past ~32k px a side or ~268M px (Chrome); stay well under.
@@ -447,8 +460,60 @@ function drawBadge(ctx, type, x, y) {
     if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
 }
 
+/**
+ * "label  price" on one baseline (.card-price: 11px label, 5 px, bold price). A
+ * long label and a big price ("Login (no Nitro)" + "415,000 VND") can outgrow
+ * the card, where the site would wrap: the price shrinks to fit instead.
+ */
+function drawLabelPrice(ctx, label, value, color, x, base, width) {
+    ctx.font = font(500, 11);
+    ctx.fillStyle = C.muted;
+    ctx.fillText(label, x, base);
+    const lw = ctx.measureText(label).width;
+    let size = 14;
+    ctx.font = font(700, size);
+    while (size > 10 && lw + 5 + ctx.measureText(value).width > width) {
+        size -= 0.5;
+        ctx.font = font(700, size);
+    }
+    ctx.fillStyle = color;
+    ctx.fillText(value, x + lw + 5, base);
+}
+
+/** The card's price, from exportPrices.js cardPrice(); `top` = top of the price box. */
+function drawPrice(ctx, price, x, top, text) {
+    const left = x + INFO_PAD_X;
+    const width = CARD - INFO_PAD_X * 2;
+    const base = top + 16.3;
+    if (price.kind === "off") {
+        ctx.font = font(400, 12, "italic");
+        ctx.fillStyle = C.muted;
+        ctx.fillText(text.off, left, base);
+    } else if (price.kind === "from") {
+        if (price.value) drawLabelPrice(ctx, text.from, text.money(price.value), C.price, left, base, width);
+    } else if (price.kind === "way") {
+        // A shop price with no tier draws nothing (the dialog warns); Discord's missing one is "—".
+        if (price.value) drawLabelPrice(ctx, text.ways[price.way], text.money(price.value), price.discord ? C.discord : C.price, left, base, width);
+        else if (price.discord) drawLabelPrice(ctx, text.ways[price.way], text.none, C.discord, left, base, width);
+    } else if (price.kind === "discord") {
+        // .price-line: label left, price right, shared baseline.
+        [[text.nitro, price.nitro], [text.plain, price.plain]].forEach(([label, v], i) => {
+            const b = top + i * (DISCORD_LINE + 2) + 15.6;
+            ctx.font = font(500, 11);
+            ctx.fillStyle = C.muted;
+            ctx.textAlign = "left";
+            ctx.fillText(label, left, b);
+            ctx.font = font(700, 13);
+            ctx.fillStyle = C.discord;
+            ctx.textAlign = "right";
+            ctx.fillText(v ? text.money(v) : text.none, left + width, b);
+            ctx.textAlign = "left";
+        });
+    }
+}
+
 function drawCard(ctx, entry, pics, x, y, h, lines, text) {
-    const { decor, on, from } = entry;
+    const { decor, price } = entry;
     const inner = CARD - 2;
     ctx.save();
     roundRect(ctx, x, y, CARD, h, RADIUS);
@@ -487,20 +552,7 @@ function drawCard(ctx, entry, pics, x, y, h, lines, text) {
     });
     ly = iy + 1 + 14 + Math.max(1, lines.length) * NAME_LINE + 8;
     // Rows share the tallest card's height; the price sits under this card's own name, as on the site.
-    const base = ly + 16.3;
-    if (!on) {
-        ctx.font = font(400, 12, "italic");
-        ctx.fillStyle = C.muted;
-        ctx.fillText(text.off, x + INFO_PAD_X, base);
-    } else if (from) {
-        ctx.font = font(500, 11);
-        ctx.fillStyle = C.muted;
-        ctx.fillText(text.from, x + INFO_PAD_X, base);
-        const lw = ctx.measureText(text.from).width;
-        ctx.font = font(700, 14);
-        ctx.fillStyle = C.price;
-        ctx.fillText(text.money(from), x + INFO_PAD_X + lw + 5, base);
-    }
+    drawPrice(ctx, price, x, ly, text);
     ctx.restore();
 
     ctx.strokeStyle = C.border;
@@ -560,8 +612,9 @@ const chunk = (arr, n) => {
  * (`rowsPerImage` 0 = everything in one), `missing` = pictures that could not
  * be loaded (their cards are drawn without them).
  *
- * entries: [{ decor, on, from }] in the page's order. header: { title, banner,
- * other } or null — `other` = the "Other" section, titled in the picture's language.
+ * entries: [{ decor, price }] in the order to draw — `price` from exportPrices.js
+ * cardPrice(). header: { title, banner, other } or null — `other` = the "Other"
+ * section, titled in the picture's language.
  */
 export async function renderTheme({ entries, header, columns, rowsPerImage, scale, lang, loader, onProgress, isStale = () => false }) {
     const text = PICTURE_TEXT[lang] || PICTURE_TEXT.vi;
@@ -582,9 +635,9 @@ export async function renderTheme({ entries, header, columns, rowsPerImage, scal
     if (isStale()) return null;
 
     // 2. Fonts (Vietnamese letters come in their own Inter subset).
-    const sample = entries.map((e) => e.decor.name).join(" ") + title + Object.values(text).filter((v) => typeof v === "string").join("");
+    const sample = entries.map((e) => e.decor.name).join(" ") + title + Object.values(text).filter((v) => typeof v === "string").join("") + Object.values(text.ways).join("");
     await Promise.all(
-        [font(500, 11), font(600, 11), font(600, 13), font(700, 14), font(700, 17), font(500, 12), font(400, 12, "italic")].map((f) =>
+        [font(500, 11), font(600, 11), font(600, 13), font(700, 13), font(700, 14), font(700, 17), font(500, 12), font(400, 12, "italic")].map((f) =>
             document.fonts?.load(f, sample).catch(() => null),
         ),
     );
@@ -598,7 +651,7 @@ export async function renderTheme({ entries, header, columns, rowsPerImage, scal
     const lines = entries.map((e) => wrapLines(measure, e.decor.name, CARD - 2 - INFO_PAD_X * 2, 2));
     const rows = chunk(entries.map((e, i) => i), columns).map((idx) => ({
         idx,
-        height: CARD + infoHeight(Math.max(1, ...idx.map((i) => lines[i].length))),
+        height: CARD + infoHeight(Math.max(1, ...idx.map((i) => lines[i].length)), Math.max(...idx.map((i) => priceLinesOf(entries[i])))),
     }));
     const parts = rowsPerImage > 0 ? chunk(rows, rowsPerImage) : [rows];
     const headerH = (first) => {
