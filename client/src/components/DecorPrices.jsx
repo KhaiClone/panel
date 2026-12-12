@@ -28,6 +28,9 @@ import { fmtNum, money } from "../utils/format";
 
 const TYPE_LABEL = { 0: "Avatar", 1: "Profile", 2: "Nameplate", 3: "Frame" };
 const BUNDLE_SET = "gift-bundle-set";
+// A bundle Discord sells as a single SKU with no individual decors to compose a
+// price from: priced by the bundle's own sku_id (see decorService.js).
+const BUNDLE_SKU = "gift-bundle-sku";
 
 /** A bundle composition [{ original, count }] → "2 × 66,000 + 1 × 99,000". */
 const compositionLabel = (members) => members.map((m) => `${m.count} × ${fmtNum(m.original)}`).join(" + ");
@@ -419,14 +422,16 @@ export default function DecorPrices({ onChange }) {
     // A tier is a problem when decors use it but it has no price: those decors
     // are being served at 0đ right now.
     const gaps = useMemo(() => {
-        if (!data) return { decor: [], bundle: [], decorCount: 0, bundleCount: 0 };
+        if (!data) return { decor: [], bundle: [], skuBundle: [], decorCount: 0, bundleCount: 0 };
         const decor = data.decorTiers.filter(unpriced);
         const bundle = data.bundleTiers.filter(
             (t) => t.bundleCount > 0 && t.giftBundle === null,
         );
+        const skuBundle = (data.skuBundleTiers || []).filter((t) => t.giftBundle === null);
         return {
             decor,
             bundle,
+            skuBundle,
             decorCount: decor.reduce((n, t) => n + t.decorCount, 0),
             bundleCount: bundle.reduce((n, t) => n + t.bundleCount, 0),
         };
@@ -463,6 +468,7 @@ export default function DecorPrices({ onChange }) {
 
     const decorTiers = onlyMissing ? gaps.decor : data.decorTiers;
     const bundleTiers = onlyMissing ? gaps.bundle : data.bundleTiers;
+    const skuBundleTiers = onlyMissing ? gaps.skuBundle : data.skuBundleTiers || [];
 
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -532,7 +538,9 @@ export default function DecorPrices({ onChange }) {
                 </label>
             </div>
 
-            {(gaps.decor.length > 0 || gaps.bundle.length > 0) && (
+            {(gaps.decor.length > 0 ||
+                gaps.bundle.length > 0 ||
+                gaps.skuBundle.length > 0) && (
                 <div
                     style={{
                         padding: "10px 14px",
@@ -543,10 +551,11 @@ export default function DecorPrices({ onChange }) {
                         border: "1px solid var(--danger-border)",
                     }}
                 >
-                    {gaps.decor.length} decor tier(s) and {gaps.bundle.length}{" "}
-                    bundle tier(s) have no price — {gaps.decorCount} decor(s)
-                    and {gaps.bundleCount} bundle(s) are showing 0đ on the shop
-                    right now. Their names are listed under USED BY.
+                    {gaps.decor.length} decor tier(s) and{" "}
+                    {gaps.bundle.length + gaps.skuBundle.length} bundle tier(s)
+                    have no price — {gaps.decorCount} decor(s) and{" "}
+                    {gaps.bundleCount + gaps.skuBundle.length} bundle(s) are
+                    showing 0 VND on the shop right now.
                 </div>
             )}
 
@@ -870,6 +879,116 @@ export default function DecorPrices({ onChange }) {
                     </table>
                 </div>
             </div>
+
+            {data.skuBundleTiers?.length > 0 && (
+                <div className="card" style={{ padding: 0, overflow: "hidden" }}>
+                    <div
+                        style={{
+                            padding: "12px 16px",
+                            borderBottom: "1px solid var(--border-light)",
+                        }}
+                    >
+                        <h4 style={{ fontSize: 13, fontWeight: 700, margin: 0 }}>
+                            Bundle gift tiers · no components (
+                            {data.skuBundleTiers.length})
+                        </h4>
+                        <p
+                            style={{
+                                fontSize: 11,
+                                color: "var(--text-dim)",
+                                margin: "3px 0 0",
+                            }}
+                        >
+                            Bundles Discord sells as a single item with no
+                            individual decors to add up. Each is priced on its
+                            own, by the bundle itself — one gift price.
+                        </p>
+                    </div>
+                    <div style={{ maxHeight: 400, overflow: "auto" }}>
+                        <table
+                            style={{
+                                width: "100%",
+                                borderCollapse: "collapse",
+                                fontSize: 13,
+                                minWidth: 620,
+                            }}
+                        >
+                            <thead>
+                                <tr
+                                    style={{
+                                        color: "var(--text-dim)",
+                                        fontSize: 11,
+                                    }}
+                                >
+                                    <th style={th}>BUNDLE</th>
+                                    <th style={th}>BUNDLE PRICE</th>
+                                    <th style={th}>RESELLER</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {skuBundleTiers.length === 0 ? (
+                                    <tr>
+                                        <td
+                                            colSpan={3}
+                                            style={{
+                                                ...td,
+                                                textAlign: "center",
+                                                color: "var(--text-dim)",
+                                                padding: 20,
+                                            }}
+                                        >
+                                            Nothing here.
+                                        </td>
+                                    </tr>
+                                ) : (
+                                    skuBundleTiers.map((t) => (
+                                        <tr
+                                            key={t.sku_id}
+                                            style={{
+                                                borderTop:
+                                                    "1px solid var(--border-light)",
+                                            }}
+                                        >
+                                            <td style={td}>
+                                                <div style={{ fontWeight: 600 }}>
+                                                    {t.name}
+                                                </div>
+                                                <div
+                                                    className="cell-sub mono"
+                                                    title={`SKU ${t.sku_id}`}
+                                                >
+                                                    {t.sku_id}
+                                                </div>
+                                            </td>
+                                            <td style={td}>
+                                                <PriceCell
+                                                    type={BUNDLE_SKU}
+                                                    original={t.sku_id}
+                                                    value={t.giftBundle}
+                                                    onSave={save}
+                                                    onClear={clear}
+                                                />
+                                            </td>
+                                            <td style={td}>
+                                                <ResellerCell
+                                                    type={BUNDLE_SKU}
+                                                    original={t.sku_id}
+                                                    regular={t.giftBundle}
+                                                    value={
+                                                        t.giftBundleReseller ??
+                                                        null
+                                                    }
+                                                    onSave={saveReseller}
+                                                />
+                                            </td>
+                                        </tr>
+                                    ))
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

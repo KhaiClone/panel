@@ -124,6 +124,32 @@ const row = (type, original) => sharedStore.run("prices", "findOne", { query: { 
         assert.strictEqual(t99.giftCount, 2, "decors 4 and 5 themselves, not again through D, E, F");
     });
 
+    await test("sku bundle: no individual-decor members → priced by the bundle's own sku_id", () => {
+        const SKU = "1574589642760654908"; // a Discord snowflake, not a composition
+        const mk = (extra = {}) => ({ sku_id: SKU, name: "Frost Bundle", type: 1000, items: [], prices: { withNitro: 1, withoutNitro: 1 }, ...extra });
+        const priced = [...GIFT, { type: "gift-bundle-sku", original: SKU, price: 150000, resellerPrice: 140000 }];
+
+        const list = byId(decorService.buildDecorList([...DECORS, mk()], [], priced, { reseller: true }));
+        assert.strictEqual(list[SKU].sellingPrices.giftBundle, 150000, "charged by sku_id");
+        assert.strictEqual(list[SKU].resellerGift, 140000, "reseller by sku_id");
+
+        const noPrice = byId(decorService.buildDecorList([...DECORS, mk()], [], [...GIFT]));
+        assert.strictEqual(noPrice[SKU].sellingPrices.giftBundle, 0, "no row → 0, as before");
+
+        const r = decorService.buildPriceReport([...DECORS, mk()], [], priced);
+        assert.deepStrictEqual(
+            r.skuBundleTiers.map((t) => [t.sku_id, t.giftBundle, t.giftBundleReseller]),
+            [[SKU, 150000, 140000]],
+        );
+        assert.ok(!r.bundleTiers.some((t) => t.bundles.some((b) => b.sku_id === SKU)), "never a composition tier");
+
+        const unpriced = decorService.buildPriceReport([...DECORS, mk()], [], [...GIFT]);
+        assert.deepStrictEqual(unpriced.skuBundleTiers.map((t) => [t.sku_id, t.giftBundle]), [[SKU, null]], "listed to be filled");
+
+        const offSale = decorService.buildPriceReport([...DECORS, mk({ noGift: true })], [], priced);
+        assert.deepStrictEqual(offSale.skuBundleTiers, [], "not sold as gift → not listed");
+    });
+
     // ── The store ──
     for (const [name, value] of [
         ["decors", [...DECORS, ...BUNDLES.slice(0, 5)]],
@@ -172,6 +198,18 @@ const row = (type, original) => sharedStore.run("prices", "findOne", { query: { 
         await decorService.deletePrice("gift-bundle-set", "66000x1+99000x1");
         assert.strictEqual(row("gift-bundle-set", "66000x1+99000x1"), null);
         await rejects(() => decorService.deletePrice("gift-bundle-set", "66000x1+99000x1"), 404);
+    });
+
+    await test("a sku bundle's gift price is set, given a reseller price, validated and removed by sku_id", async () => {
+        const SKU = "1574589642760654908";
+        await decorService.upsertPrice({ type: "gift-bundle-sku", original: SKU, price: 150000 });
+        assert.strictEqual(row("gift-bundle-sku", SKU).price, 150000);
+        await decorService.setResellerPrice({ type: "gift-bundle-sku", original: SKU, resellerPrice: 140000 });
+        assert.strictEqual(row("gift-bundle-sku", SKU).resellerPrice, 140000);
+        await rejects(() => decorService.upsertPrice({ type: "gift-bundle-sku", original: "66000x2", price: 1 }), 400);
+        await rejects(() => decorService.upsertPrice({ type: "gift-bundle-sku", original: "123", price: 1 }), 400);
+        await decorService.deletePrice("gift-bundle-sku", SKU);
+        assert.strictEqual(row("gift-bundle-sku", SKU), null);
     });
 
     sharedStore.close();

@@ -29,6 +29,13 @@ const lifecycle = require("./lifecycle");
 //  (migrateBundleSets); compositions that had different old prices are left
 //  for the owner to set. The assistant's /decor-find builds the same key.
 //
+//  A bundle Discord sells as a single SKU with no individual-decor members has
+//  nothing to compose a key from (bundleSetKey → null), so it never gets a
+//  `gift-bundle-set` row. Those are priced by their own sku_id in
+//  `gift-bundle-sku` rows instead — the one gift-bundle price looked up by the
+//  bundle itself, not by its members. The assistant's /decor-find falls back
+//  the same way.
+//
 //  Reseller prices: a `gift` / `gift-bundle-set` row may carry `resellerPrice`,
 //  what an active CTV pays for a Deco Gift (ArnTo-Auto, or an order made on the
 //  panel) — empty = the regular price. Only the Deco Gift catalog reads it: the
@@ -37,9 +44,10 @@ const lifecycle = require("./lifecycle");
 
 const NAMES = ["decors", "importedDecors", "prices", "decorCategories"];
 const BUNDLE_SET = "gift-bundle-set";
+const BUNDLE_SKU = "gift-bundle-sku"; // a bundle with no individual-decor members: priced by the bundle's own sku_id
 const LEGACY_BUNDLE = "gift-bundle"; // keyed by the old sum: read only to move it, then removable
-const PRICE_TYPES = ["login", "gift", BUNDLE_SET];
-const RESELLER_TYPES = ["gift", BUNDLE_SET]; // the auto (Deco Gift) ones
+const PRICE_TYPES = ["login", "gift", BUNDLE_SET, BUNDLE_SKU];
+const RESELLER_TYPES = ["gift", BUNDLE_SET, BUNDLE_SKU]; // the auto (Deco Gift) ones
 const MIGRATION = "__decor.bundleSets"; // { at, moved, conflicts } once the old bundle rows were moved
 
 /** Way of selling → the record flag that switches it off. `gift` is the bundle's gift-bundle too. */
@@ -107,12 +115,17 @@ const canonicalSetKey = (key) => {
     return keyOf(counts);
 };
 
-/** A request's `original` for `type`: a composition key for bundles, a number otherwise. */
+/** A request's `original` for `type`: a composition key for a bundle set, the bundle's sku_id for a sku bundle, a number otherwise. */
 const originalArg = (type, raw) => {
     if (type === BUNDLE_SET) {
         const key = canonicalSetKey(raw);
         if (!key) throw httpError(400, "original must be a bundle composition like 66000x2 or 66000x1+99000x1.");
         return key;
+    }
+    if (type === BUNDLE_SKU) {
+        const sku = String(raw ?? "").trim();
+        if (!/^\d{17,20}$/.test(sku)) throw httpError(400, "original must be the bundle's sku_id.");
+        return sku;
     }
     const original = Number(raw);
     if (!Number.isFinite(original) || original < 0) throw httpError(400, "original must be a non-negative number.");
@@ -162,8 +175,12 @@ const buildDecorList = (decorsRaw, importedDecorsRaw, pricesRaw, { tierPrices = 
                 loginWithNitro += getPrice("login", item.prices.withNitro);
                 loginWithoutNitro += getPrice("login", item.prices.withoutNitro);
             }
+            // Priced by its composition; or, when it has no individual-decor
+            // members to compose a key from, by its own sku_id (gift-bundle-sku).
             const setKey = bundleSetKey(items);
-            const giftBundle = setKey ? getPrice(BUNDLE_SET, setKey) : 0;
+            const bundleType = setKey ? BUNDLE_SET : BUNDLE_SKU;
+            const bundleKey = setKey ?? decor.sku_id;
+            const giftBundle = getPrice(bundleType, bundleKey);
             const tier = { loginWithNitro, loginWithoutNitro, giftBundle };
             return {
                 ...decor,
@@ -174,7 +191,7 @@ const buildDecorList = (decorsRaw, importedDecorsRaw, pricesRaw, { tierPrices = 
                     giftBundle: sells(decor, "gift") ? giftBundle : 0,
                 },
                 ...(tierPrices ? { tierPrices: tier } : {}),
-                ...(reseller ? { resellerGift: sells(decor, "gift") && giftBundle > 0 ? getResellerPrice(BUNDLE_SET, setKey) : null } : {}),
+                ...(reseller ? { resellerGift: sells(decor, "gift") && giftBundle > 0 ? getResellerPrice(bundleType, bundleKey) : null } : {}),
                 items,
             };
         }
@@ -215,7 +232,9 @@ const listCategories = async () => {
  * count the decors that need its login / gift price — through their own
  * switches, or (login only) through a bundle that sells login at the sum of its
  * members. A bundle's gift needs its composition's row (`bundleTiers`), not its
- * members' gift prices. `legacyBundleTiers`: the old sum-keyed rows, unused.
+ * members' gift prices — except a bundle with no individual-decor members,
+ * which has no composition and is priced by its own sku_id (`skuBundleTiers`).
+ * `legacyBundleTiers`: the old sum-keyed rows, unused.
  */
 const buildPriceReport = (decorsRaw, importedRaw, prices) => {
     const decors = [...decorsRaw, ...importedRaw];
@@ -295,6 +314,20 @@ const buildPriceReport = (decorsRaw, importedRaw, prices) => {
         t.bundles.push(ref(b));
     }
 
+    // Bundles Discord sells as a single SKU with no individual-decor members:
+    // no composition to key on, so one gift price per bundle, by its sku_id.
+    const skuBundleTiers = [];
+    for (const b of decors) {
+        if (b.type !== 1000 || !sells(b, "gift")) continue;
+        if (bundleSetKey((b.items || []).map((s) => decorMap[s]).filter(Boolean))) continue;
+        skuBundleTiers.push({
+            sku_id: b.sku_id,
+            name: b.name,
+            giftBundle: priceOf(BUNDLE_SKU, b.sku_id),
+            giftBundleReseller: getResellerPrice(BUNDLE_SKU, b.sku_id),
+        });
+    }
+
     const legacyBundleTiers = [];
     for (const p of prices) {
         if (p.type === BUNDLE_SET) {
@@ -317,6 +350,7 @@ const buildPriceReport = (decorsRaw, importedRaw, prices) => {
         decorTiers: [...decorTiers.values()].sort(byNumber("original")),
         // Fewest decors first, then the cheapest.
         bundleTiers: [...bundleTiers.values()].sort((a, b) => a.memberCount - b.memberCount || discordTotal(a) - discordTotal(b) || a.key.localeCompare(b.key)),
+        skuBundleTiers: skuBundleTiers.sort(byName),
         legacyBundleTiers: legacyBundleTiers.sort(byNumber("total")),
     };
 };
@@ -534,6 +568,7 @@ module.exports = {
     NAMES,
     SALE_FLAGS,
     BUNDLE_SET,
+    BUNDLE_SKU,
     onPanel,
     bundleSetKey,
     canonicalSetKey,
