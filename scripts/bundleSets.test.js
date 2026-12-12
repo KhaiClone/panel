@@ -153,6 +153,7 @@ const row = (type, original) => sharedStore.run("prices", "findOne", { query: { 
             [[SKU, 90000, 110000, 150000, 140000]],
         );
         assert.ok(!r.bundleTiers.some((t) => t.bundles.some((b) => b.sku_id === SKU)), "never a composition tier");
+        assert.ok(!r.decorTiers.some((t) => String(t.original) === SKU), "a sku-bundle row never leaks in as an (empty) decor tier");
 
         const unpriced = decorService.buildPriceReport([...DECORS, mk()], [], [...GIFT]);
         assert.deepStrictEqual(unpriced.skuBundleTiers.map((t) => [t.giftBundle, t.loginWithNitro, t.loginWithoutNitro]), [[null, null, null]], "listed to be filled");

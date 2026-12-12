@@ -358,7 +358,10 @@ const buildPriceReport = (decorsRaw, importedRaw, prices) => {
             if (parseSetKey(p.original)) bundleTier(p.original);
         } else if (p.type === LEGACY_BUNDLE) {
             legacyBundleTiers.push({ total: p.original, price: p.price, resellerPrice: resellerOf(p) });
-        } else if (!decorTiers.has(p.original)) {
+        } else if ((p.type === "login" || p.type === "gift") && !decorTiers.has(p.original)) {
+            // An orphan decor tier (a price row no decor uses any more). Only
+            // for the decor price types — a sku-bundle row's `original` is a
+            // bundle sku_id (in skuBundleTiers), never a decor tier.
             tier(p.original);
         }
     }
