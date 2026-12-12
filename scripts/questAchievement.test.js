@@ -124,7 +124,7 @@ const test = async (name, fn) => {
 
         const progHeaders = calls.httpPost[1].cfg.headers;
         assert.strictEqual(progHeaders["X-Auth-Token"], "act-tok");
-        assert.deepStrictEqual(calls.httpPost[1].body, { progress: 1 });
+        assert.deepStrictEqual(calls.httpPost[1].body, { progress: 1, quest_id: "q-ach-1" });
     });
 
     await test("falls back to task_config applications[0].id when config.application is absent", async () => {

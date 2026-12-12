@@ -1005,7 +1005,7 @@ class QuestAutocompleter {
                 () =>
                     this._httpPost(
                         `https://${applicationId}.discordsays.com/.proxy/acf/quest/progress`,
-                        { progress: questTarget },
+                        { progress: questTarget, quest_id: qid },
                         discordsaysOpts(activityToken),
                     ),
                 { checkDiscordAuth: false },
