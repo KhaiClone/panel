@@ -31,10 +31,11 @@ const lifecycle = require("./lifecycle");
 //
 //  A bundle Discord sells as a single SKU with no individual-decor members has
 //  nothing to compose a key from (bundleSetKey → null), so it never gets a
-//  `gift-bundle-set` row. Those are priced by their own sku_id in
-//  `gift-bundle-sku` rows instead — the one gift-bundle price looked up by the
-//  bundle itself, not by its members. The assistant's /decor-find falls back
-//  the same way.
+//  `gift-bundle-set` row, and its login price has no members to sum. Those are
+//  priced by their own sku_id: gift in a `gift-bundle-sku` row, login in the
+//  two `login-bundle-sku-*` rows (with-/without-Nitro) — looked up by the
+//  bundle itself, not its members. The assistant's /decor-find falls back the
+//  same way.
 //
 //  Reseller prices: a `gift` / `gift-bundle-set` row may carry `resellerPrice`,
 //  what an active CTV pays for a Deco Gift (ArnTo-Auto, or an order made on the
@@ -44,10 +45,17 @@ const lifecycle = require("./lifecycle");
 
 const NAMES = ["decors", "importedDecors", "prices", "decorCategories"];
 const BUNDLE_SET = "gift-bundle-set";
-const BUNDLE_SKU = "gift-bundle-sku"; // a bundle with no individual-decor members: priced by the bundle's own sku_id
+// A bundle with no individual-decor members is priced by the bundle's own
+// sku_id: gift by BUNDLE_SKU, and login (which otherwise sums the members') by
+// the two BUNDLE_SKU_LOGIN rows — with-Nitro and without-Nitro, as the bundle
+// shows two login prices.
+const BUNDLE_SKU = "gift-bundle-sku";
+const BUNDLE_SKU_LOGIN_N = "login-bundle-sku-nitro";
+const BUNDLE_SKU_LOGIN_NN = "login-bundle-sku-nonitro";
+const SKU_TYPES = [BUNDLE_SKU, BUNDLE_SKU_LOGIN_N, BUNDLE_SKU_LOGIN_NN]; // original = the bundle's sku_id
 const LEGACY_BUNDLE = "gift-bundle"; // keyed by the old sum: read only to move it, then removable
-const PRICE_TYPES = ["login", "gift", BUNDLE_SET, BUNDLE_SKU];
-const RESELLER_TYPES = ["gift", BUNDLE_SET, BUNDLE_SKU]; // the auto (Deco Gift) ones
+const PRICE_TYPES = ["login", "gift", BUNDLE_SET, ...SKU_TYPES];
+const RESELLER_TYPES = ["gift", BUNDLE_SET, BUNDLE_SKU]; // the auto (Deco Gift) ones; login has no reseller price
 const MIGRATION = "__decor.bundleSets"; // { at, moved, conflicts } once the old bundle rows were moved
 
 /** Way of selling → the record flag that switches it off. `gift` is the bundle's gift-bundle too. */
@@ -122,7 +130,7 @@ const originalArg = (type, raw) => {
         if (!key) throw httpError(400, "original must be a bundle composition like 66000x2 or 66000x1+99000x1.");
         return key;
     }
-    if (type === BUNDLE_SKU) {
+    if (SKU_TYPES.includes(type)) {
         const sku = String(raw ?? "").trim();
         if (!/^\d{17,20}$/.test(sku)) throw httpError(400, "original must be the bundle's sku_id.");
         return sku;
@@ -169,15 +177,21 @@ const buildDecorList = (decorsRaw, importedDecorsRaw, pricesRaw, { tierPrices = 
         const fromImported = importedSkuIds.has(decor.sku_id);
         if (decor.type === 1000) {
             const items = (decor.items || []).map((skuId) => decorMap[skuId]).filter(Boolean);
+            // Priced by its composition; or, when it has no individual-decor
+            // members to compose a key from, by its own sku_id — gift by
+            // gift-bundle-sku, login by login-bundle-sku-nitro / -nonitro.
+            const setKey = bundleSetKey(items);
             let loginWithNitro = 0;
             let loginWithoutNitro = 0;
-            for (const item of items) {
-                loginWithNitro += getPrice("login", item.prices.withNitro);
-                loginWithoutNitro += getPrice("login", item.prices.withoutNitro);
+            if (setKey) {
+                for (const item of items) {
+                    loginWithNitro += getPrice("login", item.prices.withNitro);
+                    loginWithoutNitro += getPrice("login", item.prices.withoutNitro);
+                }
+            } else {
+                loginWithNitro = getPrice(BUNDLE_SKU_LOGIN_N, decor.sku_id);
+                loginWithoutNitro = getPrice(BUNDLE_SKU_LOGIN_NN, decor.sku_id);
             }
-            // Priced by its composition; or, when it has no individual-decor
-            // members to compose a key from, by its own sku_id (gift-bundle-sku).
-            const setKey = bundleSetKey(items);
             const bundleType = setKey ? BUNDLE_SET : BUNDLE_SKU;
             const bundleKey = setKey ?? decor.sku_id;
             const giftBundle = getPrice(bundleType, bundleKey);
@@ -315,16 +329,26 @@ const buildPriceReport = (decorsRaw, importedRaw, prices) => {
     }
 
     // Bundles Discord sells as a single SKU with no individual-decor members:
-    // no composition to key on, so one gift price per bundle, by its sku_id.
+    // no composition to key on, so gift and both login prices are set per
+    // bundle, by its sku_id. Listed when it sells any way (gift / login).
     const skuBundleTiers = [];
     for (const b of decors) {
-        if (b.type !== 1000 || !sells(b, "gift")) continue;
+        if (b.type !== 1000) continue;
         if (bundleSetKey((b.items || []).map((s) => decorMap[s]).filter(Boolean))) continue;
+        const sell = {
+            gift: sells(b, "gift"),
+            loginWithNitro: sells(b, "loginWithNitro"),
+            loginWithoutNitro: sells(b, "loginWithoutNitro"),
+        };
+        if (!sell.gift && !sell.loginWithNitro && !sell.loginWithoutNitro) continue;
         skuBundleTiers.push({
             sku_id: b.sku_id,
             name: b.name,
             giftBundle: priceOf(BUNDLE_SKU, b.sku_id),
             giftBundleReseller: getResellerPrice(BUNDLE_SKU, b.sku_id),
+            loginWithNitro: priceOf(BUNDLE_SKU_LOGIN_N, b.sku_id),
+            loginWithoutNitro: priceOf(BUNDLE_SKU_LOGIN_NN, b.sku_id),
+            sells: sell,
         });
     }
 
@@ -569,6 +593,8 @@ module.exports = {
     SALE_FLAGS,
     BUNDLE_SET,
     BUNDLE_SKU,
+    BUNDLE_SKU_LOGIN_N,
+    BUNDLE_SKU_LOGIN_NN,
     onPanel,
     bundleSetKey,
     canonicalSetKey,

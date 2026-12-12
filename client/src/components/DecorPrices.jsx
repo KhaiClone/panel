@@ -29,8 +29,11 @@ import { fmtNum, money } from "../utils/format";
 const TYPE_LABEL = { 0: "Avatar", 1: "Profile", 2: "Nameplate", 3: "Frame" };
 const BUNDLE_SET = "gift-bundle-set";
 // A bundle Discord sells as a single SKU with no individual decors to compose a
-// price from: priced by the bundle's own sku_id (see decorService.js).
+// price from: priced by the bundle's own sku_id (see decorService.js). Gift in
+// one row, login in two (with-/without-Nitro, as the bundle shows two).
 const BUNDLE_SKU = "gift-bundle-sku";
+const BUNDLE_SKU_LOGIN_N = "login-bundle-sku-nitro";
+const BUNDLE_SKU_LOGIN_NN = "login-bundle-sku-nonitro";
 
 /** A bundle composition [{ original, count }] → "2 × 66,000 + 1 × 99,000". */
 const compositionLabel = (members) => members.map((m) => `${m.count} × ${fmtNum(m.original)}`).join(" + ");
@@ -61,6 +64,12 @@ const td = { padding: "6px 8px", verticalAlign: "middle" };
 const unpriced = (t) =>
     (t.loginCount > 0 && t.login === null) ||
     (t.giftCount > 0 && t.gift === null);
+
+// A no-components bundle is unpriced when a way it actually sells has no price.
+const skuUnpriced = (t) =>
+    (t.sells?.gift && t.giftBundle === null) ||
+    (t.sells?.loginWithNitro && t.loginWithNitro === null) ||
+    (t.sells?.loginWithoutNitro && t.loginWithoutNitro === null);
 
 // Accepts "111000", "111.000", "111,000" — panel users paste all three.
 const parseAmount = (raw) => {
@@ -427,7 +436,7 @@ export default function DecorPrices({ onChange }) {
         const bundle = data.bundleTiers.filter(
             (t) => t.bundleCount > 0 && t.giftBundle === null,
         );
-        const skuBundle = (data.skuBundleTiers || []).filter((t) => t.giftBundle === null);
+        const skuBundle = (data.skuBundleTiers || []).filter(skuUnpriced);
         return {
             decor,
             bundle,
@@ -889,7 +898,7 @@ export default function DecorPrices({ onChange }) {
                         }}
                     >
                         <h4 style={{ fontSize: 13, fontWeight: 700, margin: 0 }}>
-                            Bundle gift tiers · no components (
+                            Bundle tiers · no components (
                             {data.skuBundleTiers.length})
                         </h4>
                         <p
@@ -900,8 +909,9 @@ export default function DecorPrices({ onChange }) {
                             }}
                         >
                             Bundles Discord sells as a single item with no
-                            individual decors to add up. Each is priced on its
-                            own, by the bundle itself — one gift price.
+                            individual decors to add up. Priced on their own, by
+                            the bundle itself — set the login and gift prices
+                            here.
                         </p>
                     </div>
                     <div style={{ maxHeight: 400, overflow: "auto" }}>
@@ -910,7 +920,7 @@ export default function DecorPrices({ onChange }) {
                                 width: "100%",
                                 borderCollapse: "collapse",
                                 fontSize: 13,
-                                minWidth: 620,
+                                minWidth: 820,
                             }}
                         >
                             <thead>
@@ -921,15 +931,17 @@ export default function DecorPrices({ onChange }) {
                                     }}
                                 >
                                     <th style={th}>BUNDLE</th>
-                                    <th style={th}>BUNDLE PRICE</th>
-                                    <th style={th}>RESELLER</th>
+                                    <th style={th}>LOGIN · NITRO</th>
+                                    <th style={th}>LOGIN · NO NITRO</th>
+                                    <th style={th}>GIFT</th>
+                                    <th style={th}>GIFT · RESELLER</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {skuBundleTiers.length === 0 ? (
                                     <tr>
                                         <td
-                                            colSpan={3}
+                                            colSpan={5}
                                             style={{
                                                 ...td,
                                                 textAlign: "center",
@@ -962,11 +974,58 @@ export default function DecorPrices({ onChange }) {
                                             </td>
                                             <td style={td}>
                                                 <PriceCell
+                                                    type={BUNDLE_SKU_LOGIN_N}
+                                                    original={t.sku_id}
+                                                    value={t.loginWithNitro}
+                                                    onSave={save}
+                                                    onClear={clear}
+                                                    needed={
+                                                        t.sells
+                                                            ?.loginWithNitro ??
+                                                        true
+                                                    }
+                                                    placeholder={
+                                                        t.sells?.loginWithNitro
+                                                            ? "not set"
+                                                            : "not sold"
+                                                    }
+                                                />
+                                            </td>
+                                            <td style={td}>
+                                                <PriceCell
+                                                    type={BUNDLE_SKU_LOGIN_NN}
+                                                    original={t.sku_id}
+                                                    value={t.loginWithoutNitro}
+                                                    onSave={save}
+                                                    onClear={clear}
+                                                    needed={
+                                                        t.sells
+                                                            ?.loginWithoutNitro ??
+                                                        true
+                                                    }
+                                                    placeholder={
+                                                        t.sells
+                                                            ?.loginWithoutNitro
+                                                            ? "not set"
+                                                            : "not sold"
+                                                    }
+                                                />
+                                            </td>
+                                            <td style={td}>
+                                                <PriceCell
                                                     type={BUNDLE_SKU}
                                                     original={t.sku_id}
                                                     value={t.giftBundle}
                                                     onSave={save}
                                                     onClear={clear}
+                                                    needed={
+                                                        t.sells?.gift ?? true
+                                                    }
+                                                    placeholder={
+                                                        t.sells?.gift
+                                                            ? "not set"
+                                                            : "not sold"
+                                                    }
                                                 />
                                             </td>
                                             <td style={td}>

@@ -124,30 +124,44 @@ const row = (type, original) => sharedStore.run("prices", "findOne", { query: { 
         assert.strictEqual(t99.giftCount, 2, "decors 4 and 5 themselves, not again through D, E, F");
     });
 
-    await test("sku bundle: no individual-decor members → priced by the bundle's own sku_id", () => {
+    await test("sku bundle: no individual-decor members → priced by the bundle's own sku_id (gift + login)", () => {
         const SKU = "1574589642760654908"; // a Discord snowflake, not a composition
         const mk = (extra = {}) => ({ sku_id: SKU, name: "Frost Bundle", type: 1000, items: [], prices: { withNitro: 1, withoutNitro: 1 }, ...extra });
-        const priced = [...GIFT, { type: "gift-bundle-sku", original: SKU, price: 150000, resellerPrice: 140000 }];
+        const priced = [
+            ...GIFT,
+            { type: "gift-bundle-sku", original: SKU, price: 150000, resellerPrice: 140000 },
+            { type: "login-bundle-sku-nitro", original: SKU, price: 90000 },
+            { type: "login-bundle-sku-nonitro", original: SKU, price: 110000 },
+        ];
 
         const list = byId(decorService.buildDecorList([...DECORS, mk()], [], priced, { reseller: true }));
-        assert.strictEqual(list[SKU].sellingPrices.giftBundle, 150000, "charged by sku_id");
-        assert.strictEqual(list[SKU].resellerGift, 140000, "reseller by sku_id");
+        assert.strictEqual(list[SKU].sellingPrices.giftBundle, 150000, "gift charged by sku_id");
+        assert.strictEqual(list[SKU].resellerGift, 140000, "gift reseller by sku_id");
+        assert.strictEqual(list[SKU].sellingPrices.loginWithNitro, 90000, "login (Nitro) by sku_id");
+        assert.strictEqual(list[SKU].sellingPrices.loginWithoutNitro, 110000, "login (no Nitro) by sku_id");
 
         const noPrice = byId(decorService.buildDecorList([...DECORS, mk()], [], [...GIFT]));
-        assert.strictEqual(noPrice[SKU].sellingPrices.giftBundle, 0, "no row → 0, as before");
+        assert.deepStrictEqual(
+            [noPrice[SKU].sellingPrices.giftBundle, noPrice[SKU].sellingPrices.loginWithNitro, noPrice[SKU].sellingPrices.loginWithoutNitro],
+            [0, 0, 0],
+            "no rows → 0, as before",
+        );
 
         const r = decorService.buildPriceReport([...DECORS, mk()], [], priced);
         assert.deepStrictEqual(
-            r.skuBundleTiers.map((t) => [t.sku_id, t.giftBundle, t.giftBundleReseller]),
-            [[SKU, 150000, 140000]],
+            r.skuBundleTiers.map((t) => [t.sku_id, t.loginWithNitro, t.loginWithoutNitro, t.giftBundle, t.giftBundleReseller]),
+            [[SKU, 90000, 110000, 150000, 140000]],
         );
         assert.ok(!r.bundleTiers.some((t) => t.bundles.some((b) => b.sku_id === SKU)), "never a composition tier");
 
         const unpriced = decorService.buildPriceReport([...DECORS, mk()], [], [...GIFT]);
-        assert.deepStrictEqual(unpriced.skuBundleTiers.map((t) => [t.sku_id, t.giftBundle]), [[SKU, null]], "listed to be filled");
+        assert.deepStrictEqual(unpriced.skuBundleTiers.map((t) => [t.giftBundle, t.loginWithNitro, t.loginWithoutNitro]), [[null, null, null]], "listed to be filled");
 
-        const offSale = decorService.buildPriceReport([...DECORS, mk({ noGift: true })], [], priced);
-        assert.deepStrictEqual(offSale.skuBundleTiers, [], "not sold as gift → not listed");
+        // Switched off every way → gone; off for gift only → stays (still sells login).
+        const allOff = decorService.buildPriceReport([...DECORS, mk({ noGift: true, noLoginWithNitro: true, noLoginWithoutNitro: true })], [], priced);
+        assert.deepStrictEqual(allOff.skuBundleTiers, [], "not sold any way → not listed");
+        const giftOff = decorService.buildPriceReport([...DECORS, mk({ noGift: true })], [], priced);
+        assert.deepStrictEqual(giftOff.skuBundleTiers.map((t) => [t.sells.gift, t.sells.loginWithNitro]), [[false, true]], "still sold via login → listed");
     });
 
     // ── The store ──
@@ -200,16 +214,27 @@ const row = (type, original) => sharedStore.run("prices", "findOne", { query: { 
         await rejects(() => decorService.deletePrice("gift-bundle-set", "66000x1+99000x1"), 404);
     });
 
-    await test("a sku bundle's gift price is set, given a reseller price, validated and removed by sku_id", async () => {
+    await test("a sku bundle's gift and login prices are set, validated and removed by sku_id", async () => {
         const SKU = "1574589642760654908";
         await decorService.upsertPrice({ type: "gift-bundle-sku", original: SKU, price: 150000 });
         assert.strictEqual(row("gift-bundle-sku", SKU).price, 150000);
         await decorService.setResellerPrice({ type: "gift-bundle-sku", original: SKU, resellerPrice: 140000 });
         assert.strictEqual(row("gift-bundle-sku", SKU).resellerPrice, 140000);
+
+        await decorService.upsertPrice({ type: "login-bundle-sku-nitro", original: SKU, price: 90000 });
+        await decorService.upsertPrice({ type: "login-bundle-sku-nonitro", original: SKU, price: 110000 });
+        assert.strictEqual(row("login-bundle-sku-nitro", SKU).price, 90000);
+        assert.strictEqual(row("login-bundle-sku-nonitro", SKU).price, 110000);
+
         await rejects(() => decorService.upsertPrice({ type: "gift-bundle-sku", original: "66000x2", price: 1 }), 400);
-        await rejects(() => decorService.upsertPrice({ type: "gift-bundle-sku", original: "123", price: 1 }), 400);
+        await rejects(() => decorService.upsertPrice({ type: "login-bundle-sku-nitro", original: "123", price: 1 }), 400);
+        await rejects(() => decorService.setResellerPrice({ type: "login-bundle-sku-nitro", original: SKU, resellerPrice: 1 }), 400, "login has no reseller price");
+
         await decorService.deletePrice("gift-bundle-sku", SKU);
+        await decorService.deletePrice("login-bundle-sku-nitro", SKU);
+        await decorService.deletePrice("login-bundle-sku-nonitro", SKU);
         assert.strictEqual(row("gift-bundle-sku", SKU), null);
+        assert.strictEqual(row("login-bundle-sku-nitro", SKU), null);
     });
 
     sharedStore.close();
