@@ -196,6 +196,12 @@ class DiscordAPI {
                 "X-Discord-Locale": "en-US",
                 "X-Discord-Timezone": "Asia/Ho_Chi_Minh",
                 "X-Debug-Options": "bugReporterEnabled",
+                "sec-ch-ua": '"Not)A;Brand";v="8", "Chromium";v="138"',
+                "sec-ch-ua-mobile": "?0",
+                "sec-ch-ua-platform": '"Windows"',
+                "sec-fetch-dest": "empty",
+                "sec-fetch-mode": "cors",
+                "sec-fetch-site": "same-origin",
                 Origin: "https://discord.com",
                 Referer: "https://discord.com/channels/@me",
             },
@@ -217,6 +223,9 @@ class DiscordAPI {
         return {
             "User-Agent": ANDROID_USER_AGENT,
             "X-Super-Properties": _makeSuperProperties(this.buildNumber, true),
+            "sec-ch-ua": undefined,
+            "sec-ch-ua-mobile": undefined,
+            "sec-ch-ua-platform": undefined,
         };
     }
 }
@@ -280,7 +289,31 @@ function _getEnrolledAt(q) {
     return _getValue(_getUserStatus(q), "enrolledAt", "enrolled_at");
 }
 function _getApplicationId(q) {
-    return (q.config ?? {}).application?.id ?? null;
+    const tc = _getTaskConfig(q);
+    return (
+        (q.config ?? {}).application?.id ??
+        tc?.tasks?.ACHIEVEMENT_IN_ACTIVITY?.applications?.[0]?.id ??
+        null
+    );
+}
+function _makeActivityHeaders(questId, authToken = "", activityReferrer = null) {
+    const headers = {
+        "Accept-Language": "vi,en-US;q=0.9,en;q=0.8",
+        "User-Agent": DESKTOP_USER_AGENT,
+        Pragma: "no-cache",
+        Priority: "u=1, i",
+        "sec-ch-ua": '"Not)A;Brand";v="8", "Chromium";v="138"',
+        "sec-ch-ua-mobile": "?0",
+        "sec-ch-ua-platform": '"Windows"',
+        "sec-fetch-dest": "empty",
+        "sec-fetch-mode": "cors",
+        "sec-fetch-site": "same-origin",
+        "Content-Type": "application/json",
+        "X-Auth-Token": authToken,
+        "X-Discord-Quest-ID": String(questId),
+    };
+    if (activityReferrer) headers.Referer = activityReferrer;
+    return headers;
 }
 function _isMobileOnlyTask(q) {
     const tc = _getTaskConfig(q);
@@ -374,6 +407,7 @@ class QuestAutocompleter {
         // Shared with the caller's run loop so a stop/remove can break an in-flight
         // completion loop, not just the gap between two quests.
         this.abort = opts.abort ?? null;
+        this._httpPost = typeof opts.httpPost === "function" ? opts.httpPost : axios.post;
         this.completedIds = new Set();
         this._unreachableSince = null;
         this._cachedChannelId = null;
@@ -812,89 +846,180 @@ class QuestAutocompleter {
         }
     }
 
-    async _getActivityReferrer(applicationId) {
-        const res = await this.api.post(`/applications/${applicationId}/proxy-tickets`, {});
-        _throwIfUnauthorized(res, "Fetching the proxy ticket failed");
+    _failQuest(msg) {
+        this._log(`⚠ ${msg}`);
+        throw _stalled(msg);
+    }
+
+    async _postWithRetry(questName, step, send, { maxAttempts = 3, checkDiscordAuth = true } = {}) {
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+            this._throwIfAborted();
+            let res;
+            try {
+                res = await send();
+                this._unreachableSince = null;
+            } catch (err) {
+                if (err?.invalidToken || err?.questStalled || err?.aborted) throw err;
+                this._throwIfUnreachable(err);
+                this._failQuest(`"${questName}" ${step} ${_failureOf(err)}`);
+            }
+            if (checkDiscordAuth) _throwIfUnauthorized(res, `${questName} ${step} failed`);
+            if (res.status === 429 && attempt < maxAttempts) {
+                const waitSec = (res.data?.retry_after ?? 5) + 1;
+                this._log(`⚠ "${questName}" ${step} rate-limited (429) — retrying in ${waitSec}s`);
+                await sleep(waitSec);
+                continue;
+            }
+            return res;
+        }
+    }
+
+    async _getActivityReferrer(applicationId, questName = "") {
+        const res = await this._postWithRetry(questName || applicationId, "proxy-ticket", () =>
+            this.api.post(`/applications/${applicationId}/proxy-tickets`, {}),
+        );
+        if (res.status < 200 || res.status >= 300 || !res.data?.ticket) {
+            this._failQuest(`"${questName || applicationId}" proxy-ticket failed — ${_answerOf(res)}`);
+        }
         const referrer = new URL(`https://${applicationId}.discordsays.com/`);
         referrer.searchParams.set("instance_id", "example-cl-instance");
         referrer.searchParams.set("platform", "desktop");
-        referrer.searchParams.set("discord_proxy_ticket", res.data?.ticket ?? "");
+        referrer.searchParams.set("discord_proxy_ticket", res.data.ticket);
         return referrer.toString();
+    }
+
+    async _deauthorizeApplication(applicationId) {
+        if (typeof this.api.get !== "function") return;
+        try {
+            const tokensRes = await this.api.get("/oauth2/tokens");
+            if (tokensRes?.status === 200 && Array.isArray(tokensRes.data)) {
+                const tokenInfo = tokensRes.data.find(
+                    (t) => t.application?.id === applicationId,
+                );
+                if (tokenInfo && typeof this.api.delete === "function")
+                    await this.api.delete(`/oauth2/tokens/${tokenInfo.id}`).catch(() => null);
+            }
+        } catch {}
+    }
+
+    async _verifyAchievementCompleted(qid, name, questTarget) {
+        if (typeof this.api.get !== "function") return;
+        for (let check = 1; check <= 2; check++) {
+            this._throwIfAborted();
+            const quests = await this.fetchQuests();
+            const updated = quests.find((q) => String(q.id) === String(qid));
+            if (!updated) return;
+            if (_isCompleted(updated)) return;
+            const done = _getSecondsDone(updated);
+            if (questTarget > 0 && done >= questTarget) return;
+            if (check === 1) {
+                await sleep(2);
+                continue;
+            }
+            this._failQuest(
+                `"${name}" did not complete on Discord after progress update (${done}/${questTarget})`,
+            );
+        }
     }
 
     async _completeAchievement(quest) {
         const qid = quest.id;
+        const name = _getQuestName(quest);
         const applicationId = _getApplicationId(quest);
-        if (!applicationId) return;
+        if (!applicationId) {
+            this._failQuest(`"${name}" has no application id for ACHIEVEMENT_IN_ACTIVITY`);
+        }
         const tc = _getTaskConfig(quest);
         const questTarget = tc?.tasks?.ACHIEVEMENT_IN_ACTIVITY?.target ?? 0;
-        try {
-            const authRes = await this.api.post(
-                `/oauth2/authorize`,
-                {
-                    permissions: "0",
-                    authorize: true,
-                    integration_type: 1,
-                    location_context: {
-                        guild_id: "10000",
-                        channel_id: "10000",
-                        channel_type: 10000,
-                    },
-                },
-                {
-                    params: {
-                        response_type: "code",
-                        client_id: applicationId,
-                        scope: "identify applications.commands applications.entitlements",
-                        state: "",
-                    },
-                },
-            );
-            _throwIfUnauthorized(authRes, "Achievement authorize failed");
-            const location = authRes.data?.location;
-            const authCode = location ? new URL(location).searchParams.get("code") : null;
-            if (!authCode) return;
+        const proxyCfg = this.api.httpsAgent
+            ? { httpsAgent: this.api.httpsAgent, proxy: false }
+            : {};
 
-            const activityReferrer = await this._getActivityReferrer(applicationId);
-            const activityHeaders = {
-                "Content-Type": "application/json",
-                "X-Discord-Quest-ID": qid,
-                Referer: activityReferrer,
-                "User-Agent": DESKTOP_USER_AGENT,
-            };
-            // Route through the same egress proxy as the account's main API client.
-            const proxyCfg = this.api.httpsAgent
-                ? { httpsAgent: this.api.httpsAgent, proxy: false }
-                : {};
-            const authorizeRes = await axios.post(
-                `https://${applicationId}.discordsays.com/.proxy/acf/authorize`,
-                { code: authCode },
-                { headers: activityHeaders, validateStatus: () => true, ...proxyCfg },
+        let authorized = false;
+        try {
+            const authRes = await this._postWithRetry(name, "OAuth authorize", () =>
+                this.api.post(
+                    `/oauth2/authorize`,
+                    {
+                        permissions: "0",
+                        authorize: true,
+                        integration_type: 1,
+                        location_context: {
+                            guild_id: "10000",
+                            channel_id: "10000",
+                            channel_type: 10000,
+                        },
+                    },
+                    {
+                        params: {
+                            response_type: "code",
+                            client_id: applicationId,
+                            scope: "identify applications.commands applications.entitlements",
+                            state: "",
+                        },
+                    },
+                ),
+            );
+            if (authRes.status < 200 || authRes.status >= 300) {
+                this._failQuest(`"${name}" OAuth authorize failed — ${_answerOf(authRes)}`);
+            }
+            const location = authRes.data?.location;
+            let authCode = null;
+            if (location) {
+                try {
+                    authCode = new URL(location).searchParams.get("code");
+                } catch {}
+            }
+            if (!authCode) {
+                this._failQuest(`"${name}" OAuth authorize returned no code — ${_answerOf(authRes)}`);
+            }
+            authorized = true;
+
+            const activityReferrer = await this._getActivityReferrer(applicationId, name);
+            const discordsaysOpts = (authToken) => ({
+                headers: _makeActivityHeaders(qid, authToken, activityReferrer),
+                timeout: 20000,
+                validateStatus: () => true,
+                ...proxyCfg,
+            });
+
+            const authorizeRes = await this._postWithRetry(
+                name,
+                "discordsays authorize",
+                () =>
+                    this._httpPost(
+                        `https://${applicationId}.discordsays.com/.proxy/acf/authorize`,
+                        { code: authCode },
+                        discordsaysOpts(""),
+                    ),
+                { checkDiscordAuth: false },
             );
             const activityToken = authorizeRes.data?.token;
-            if (!activityToken) return;
-
-            await axios.post(
-                `https://${applicationId}.discordsays.com/.proxy/acf/quest/progress`,
-                { progress: questTarget },
-                {
-                    headers: { ...activityHeaders, "X-Auth-Token": activityToken },
-                    validateStatus: () => true,
-                    ...proxyCfg,
-                },
-            );
-
-            const tokensRes = await this.api.get("/oauth2/tokens");
-            if (tokensRes.status === 200 && Array.isArray(tokensRes.data)) {
-                const tokenInfo = tokensRes.data.find(
-                    (t) => t.application?.id === applicationId,
-                );
-                if (tokenInfo)
-                    await this.api.delete(`/oauth2/tokens/${tokenInfo.id}`).catch(() => null);
+            if (authorizeRes.status < 200 || authorizeRes.status >= 300 || !activityToken) {
+                this._failQuest(`"${name}" discordsays authorize failed — ${_answerOf(authorizeRes)}`);
             }
-        } catch (err) {
-            if (err?.invalidToken) throw err;
+
+            const progressRes = await this._postWithRetry(
+                name,
+                "discordsays progress",
+                () =>
+                    this._httpPost(
+                        `https://${applicationId}.discordsays.com/.proxy/acf/quest/progress`,
+                        { progress: questTarget },
+                        discordsaysOpts(activityToken),
+                    ),
+                { checkDiscordAuth: false },
+            );
+            if (progressRes.status < 200 || progressRes.status >= 300) {
+                this._failQuest(`"${name}" discordsays progress failed — ${_answerOf(progressRes)}`);
+            }
+        } finally {
+            if (authorized && !this.abort?.stopped) {
+                await this._deauthorizeApplication(applicationId);
+            }
         }
+
+        await this._verifyAchievementCompleted(qid, name, questTarget);
     }
 }
 
