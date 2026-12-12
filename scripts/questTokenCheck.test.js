@@ -61,6 +61,9 @@ stub("services/questEngine", {
         async fetchQuests() {
             return [{ id: "q1" }];
         }
+        taskAllowed() {
+            return true;
+        }
         async autoAccept(q) {
             return q;
         }

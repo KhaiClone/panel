@@ -70,6 +70,9 @@ class QuestAutocompleter {
     async fetchQuests() {
         return this.acc.quests.filter((q) => !q.done);
     }
+    taskAllowed() {
+        return true;
+    }
     async autoAccept(q) {
         return q;
     }

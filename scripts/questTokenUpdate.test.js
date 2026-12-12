@@ -79,6 +79,9 @@ stub("services/questEngine", {
         async fetchQuests() {
             return QUESTS;
         }
+        taskAllowed() {
+            return true;
+        }
         async autoAccept(q) {
             return q;
         }

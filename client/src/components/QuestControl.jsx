@@ -41,6 +41,9 @@ const draftOf = (s) => ({
     enroll: { enabled: s.enroll.enabled, time: s.enroll.time },
     concurrency: s.concurrency,
     accountDelaySec: s.accountDelaySec,
+    // Sorted so an unchanged list never reads as a pending edit (sameDraft is a
+    // plain JSON compare).
+    disabledTaskTypes: [...(s.disabledTaskTypes || [])].sort(),
 });
 
 const sameDraft = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -207,6 +210,16 @@ export default function QuestControl({ runningCount = 0, waitingCount = 0, onCha
     const dirty = !sameDraft(draft, draftOf(s));
     const setRun = (patch) => setDraft((d) => ({ ...d, run: { ...d.run, ...patch } }));
     const setEnroll = (patch) => setDraft((d) => ({ ...d, enroll: { ...d.enroll, ...patch } }));
+    const taskTypes = data.taskTypes || [];
+    // A ticked box means the type runs; unticking it adds the type to disabledTaskTypes.
+    const toggleType = (type, enabled) =>
+        setDraft((d) => ({
+            ...d,
+            disabledTaskTypes: (enabled
+                ? d.disabledTaskTypes.filter((t) => t !== type)
+                : [...d.disabledTaskTypes, type]
+            ).sort(),
+        }));
     const toggleDay = (day) =>
         setRun({
             days: draft.run.days.includes(day)
@@ -419,6 +432,22 @@ export default function QuestControl({ runningCount = 0, waitingCount = 0, onCha
                                     onChange={(e) => setDraft((d) => ({ ...d, accountDelaySec: e.target.value === "" ? "" : Number(e.target.value) }))}
                                 />
                             </div>
+                        </Section>
+
+                        <Section title="Quest types">
+                            <p style={{ margin: "-2px 0 2px", fontSize: 11.5, color: "var(--text-dim)", lineHeight: 1.6 }}>
+                                Untick a type that keeps failing — it is then never enrolled or run, on
+                                single-quest and monthly accounts alike.
+                            </p>
+                            {taskTypes.map(({ type, label }) => (
+                                <Check
+                                    key={type}
+                                    checked={!draft.disabledTaskTypes.includes(type)}
+                                    onChange={(v) => toggleType(type, v)}
+                                >
+                                    {label}
+                                </Check>
+                            ))}
                         </Section>
                     </div>
 

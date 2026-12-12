@@ -506,6 +506,7 @@ async function _runAccount(rec, abort, { canRetry = false, runId = null } = {}) 
         const completer = new QuestAutocompleter(resolved.api, {
             label: rec.username,
             abort,
+            skipTaskTypes: questSettings.peek().disabledTaskTypes,
             onEvent: (e) => questService.emitExternalEvent(rec.accountId, e),
         });
 
@@ -519,7 +520,7 @@ async function _runAccount(rec, abort, { canRetry = false, runId = null } = {}) 
             scan = await completer.fetchQuests();
             const queued = [];
             for (const q of scan) {
-                if (isEnrolled(q) && !isCompleted(q) && isCompletable(q)) {
+                if (isEnrolled(q) && !isCompleted(q) && isCompletable(q) && completer.taskAllowed(q)) {
                     const s = summarizeQuest(q);
                     questService.emitExternalEvent(rec.accountId, {
                         type: "quest_pending",
@@ -544,7 +545,7 @@ async function _runAccount(rec, abort, { canRetry = false, runId = null } = {}) 
             if (!quests.length) break;
             quests = await completer.autoAccept(quests);
             const actionable = quests.filter(
-                (q) => isEnrolled(q) && !isCompleted(q) && isCompletable(q) && !completer.completedIds.has(q.id),
+                (q) => isEnrolled(q) && !isCompleted(q) && isCompletable(q) && completer.taskAllowed(q) && !completer.completedIds.has(q.id),
             );
             if (!actionable.length) break;
             // The batch runs for hours, so take the soonest-expiring quest first —
@@ -677,7 +678,10 @@ async function runEnrollScan(abort = { stopped: false }, { progress = {} } = {})
                 if (resolved.invalidToken) await tokenDead(rec, TOKEN_DEAD_TEXT);
                 continue;
             }
-            const completer = new QuestAutocompleter(resolved.api, { label: rec.username });
+            const completer = new QuestAutocompleter(resolved.api, {
+                label: rec.username,
+                skipTaskTypes: questSettings.peek().disabledTaskTypes,
+            });
             const quests = await completer.fetchQuests();
             if (quests.length) await completer.autoAccept(quests);
             progress.processed++;

@@ -64,7 +64,12 @@ router.get("/", async (req, res, next) => {
 //    "control" would be read as an account id) ─────────────────────────────────
 
 async function controlState() {
-    return { settings: await questSettings.get(), status: await questMonthly.status() };
+    return {
+        settings: await questSettings.get(),
+        status: await questMonthly.status(),
+        // The quest task types the UI shows as on/off toggles (settings.disabledTaskTypes).
+        taskTypes: questSettings.TASK_TYPES,
+    };
 }
 
 /** GET /api/quests/control — settings + what the scheduler is doing */

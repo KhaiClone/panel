@@ -11,18 +11,10 @@
 
 const axios = require("axios");
 const { randomUUID } = require("crypto");
+const { SUPPORTED_TASKS } = require("./questTasks");
 
 const API_BASE = "https://discord.com/api/v9";
 const HEARTBEAT_INTERVAL = 20;
-const SUPPORTED_TASKS = [
-    "WATCH_VIDEO",
-    "WATCH_VIDEO_ON_MOBILE",
-    "PLAY_ON_DESKTOP",
-    "PLAY_ON_XBOX",
-    "PLAY_ON_PLAYSTATION",
-    "PLAY_ACTIVITY",
-    "ACHIEVEMENT_IN_ACTIVITY",
-];
 const GAME_HEARTBEAT_TASKS = ["PLAY_ON_DESKTOP", "PLAY_ON_XBOX", "PLAY_ON_PLAYSTATION"];
 const DESKTOP_USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) discord/1.0.9236 Chrome/138.0.7204.251 Electron/37.6.0 Safari/537.36";
@@ -375,6 +367,10 @@ class QuestAutocompleter {
         this.api = api;
         this.label = opts.label ?? "";
         this.onEvent = typeof opts.onEvent === "function" ? opts.onEvent : null;
+        // Task types the owner turned off on /quests (questSettings.disabledTaskTypes):
+        // such a quest is never enrolled or run, so a type that keeps failing no
+        // longer burns five minutes per pass stalling.
+        this.skipTaskTypes = new Set(opts.skipTaskTypes ?? []);
         // Shared with the caller's run loop so a stop/remove can break an in-flight
         // completion loop, not just the gap between two quests.
         this.abort = opts.abort ?? null;
@@ -406,6 +402,13 @@ class QuestAutocompleter {
         );
         e.egressDown = true;
         throw e;
+    }
+    /** Whether this quest's task type is allowed to run (the owner can disable a type
+     *  that keeps failing). A quest with no supported task type is left to the other
+     *  checks (`_isCompletable` already rejects it). */
+    taskAllowed(q) {
+        const t = _getTaskType(q);
+        return !t || !this.skipTaskTypes.has(t);
     }
     _emit(event) {
         if (this.onEvent) {
@@ -514,7 +517,7 @@ class QuestAutocompleter {
 
     async autoAccept(quests) {
         const unaccepted = quests.filter(
-            (q) => !_isEnrolled(q) && !_isCompleted(q) && _isCompletable(q),
+            (q) => !_isEnrolled(q) && !_isCompleted(q) && _isCompletable(q) && this.taskAllowed(q),
         );
         if (!unaccepted.length) return quests;
         await this._enrollAll(unaccepted);
@@ -531,7 +534,8 @@ class QuestAutocompleter {
                 idSet.has(String(q.id)) &&
                 !_isEnrolled(q) &&
                 !_isCompleted(q) &&
-                _isCompletable(q),
+                _isCompletable(q) &&
+                this.taskAllowed(q),
         );
         await this._enrollAll(toEnroll);
     }
@@ -938,6 +942,7 @@ module.exports = {
     getBuildNumber,
     warmBuildNumber,
     summarizeQuest,
+    SUPPORTED_TASKS,
     isInvalidTokenError: (err) =>
         err?.invalidToken || /401|403|unauthorized/i.test(err?.message ?? ""),
     // quest field helpers used by questService

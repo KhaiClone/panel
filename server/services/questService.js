@@ -296,7 +296,10 @@ async function previewToken(token) {
         e.status = resolved.invalidToken ? 401 : 502;
         throw e;
     }
-    const completer = new QuestAutocompleter(resolved.api, { label: resolved.username });
+    const completer = new QuestAutocompleter(resolved.api, {
+        label: resolved.username,
+        skipTaskTypes: (await questSettings.get()).disabledTaskTypes,
+    });
     const quests = await completer.fetchQuests();
     // One-time dev aid: log the raw asset/colors of the first quest so the CDN URL
     // pattern & field names can be verified against a real quest if an image 404s.
@@ -312,7 +315,7 @@ async function previewToken(token) {
         accountId: resolved.accountId,
         username: resolved.username,
         quests: quests
-            .filter((q) => !isCompleted(q) && isCompletable(q))
+            .filter((q) => !isCompleted(q) && isCompletable(q) && completer.taskAllowed(q))
             .map(summarizeQuest),
     };
 }
@@ -686,6 +689,7 @@ function _launch(accountId, resolved, record, lease = null, attempt = 1) {
     const completer = new QuestAutocompleter(resolved.api, {
         label: resolved.username,
         abort,
+        skipTaskTypes: questSettings.peek().disabledTaskTypes,
         onEvent: (e) => _publish(accountId, e),
     });
     const entry = { abort, completer, done: null };
@@ -789,6 +793,7 @@ async function _runLoop(accountId, completer, abort, record, attempt = 1) {
                     isEnrolled(q) &&
                     !isCompleted(q) &&
                     isCompletable(q) &&
+                    completer.taskAllowed(q) &&
                     (mode === "all" || selected.has(String(q.id)))
                 ) {
                     const s = summarizeQuest(q);
@@ -830,6 +835,7 @@ async function _runLoop(accountId, completer, abort, record, attempt = 1) {
                     isEnrolled(q) &&
                     !isCompleted(q) &&
                     isCompletable(q) &&
+                    completer.taskAllowed(q) &&
                     !completer.completedIds.has(q.id) &&
                     (mode === "all" || selected.has(String(q.id))),
             );

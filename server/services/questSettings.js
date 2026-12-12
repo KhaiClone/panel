@@ -1,4 +1,5 @@
 const db = require("../db");
+const { SUPPORTED_TASKS, TASK_TYPES } = require("./questTasks");
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Auto Quest run settings, edited on /quests.
@@ -7,18 +8,24 @@ const db = require("../db");
 //  over whatever is stored, so a new field needs no migration. Kept in
 //  panel.sqlite, so it moves with the panel and survives restarts.
 //
-//    paused   one switch over EVERYTHING: single-quest loops are suspended
-//             (their DB status stays "running", so resuming picks them up),
-//             the monthly pass and the enroll scan stop and do not fire, and
+//    paused            one switch over EVERYTHING: single-quest loops are
+//             suspended (their DB status stays "running", so resuming picks them
+//             up), the monthly pass and the enroll scan stop and do not fire, and
 //             new orders are stored but wait for the resume.
-//    run      when the monthly pass fires (days of week + HH:MM, GMT+7).
-//    enroll   when the daily enroll-only scan fires.
+//    run               when the monthly pass fires (days of week + HH:MM, GMT+7).
+//    enroll            when the daily enroll-only scan fires.
+//    disabledTaskTypes quest task types the owner turned off because they keep
+//             failing (e.g. WATCH_VIDEO). A disabled type is never enrolled or
+//             run, on single-quest OR monthly accounts — the completer skips it
+//             (questEngine `taskAllowed`), so no five-minute stall loop on it.
 //
 //  Times are Asia/Ho_Chi_Minh, which has no DST — questMonthly relies on that.
 // ─────────────────────────────────────────────────────────────────────────────
 
 const KEY = "quest_settings";
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+const KNOWN_TASK_TYPES = new Set(SUPPORTED_TASKS);
 
 const _hourEnv = (name, fallback) => {
     const h = parseInt(process.env[name] ?? "", 10);
@@ -37,6 +44,8 @@ const DEFAULTS = {
     concurrency: 1,
     // Pause between two accounts in a monthly pass / enroll scan.
     accountDelaySec: 3,
+    // Task types the owner turned off; empty = every supported type runs.
+    disabledTaskTypes: [],
 };
 
 const _bad = (message) => {
@@ -47,11 +56,17 @@ const _bad = (message) => {
 
 function _merge(stored) {
     const s = stored || {};
+    // Drop any stored type the engine no longer knows, so a removed type can never
+    // keep something disabled forever.
+    const disabled = Array.isArray(s.disabledTaskTypes)
+        ? [...new Set(s.disabledTaskTypes.filter((t) => KNOWN_TASK_TYPES.has(t)))]
+        : [...DEFAULTS.disabledTaskTypes];
     return {
         ...DEFAULTS,
         ...s,
         run: { ...DEFAULTS.run, ...(s.run || {}) },
         enroll: { ...DEFAULTS.enroll, ...(s.enroll || {}) },
+        disabledTaskTypes: disabled,
     };
 }
 
@@ -102,6 +117,12 @@ async function update(patch = {}) {
     if (patch.concurrency !== undefined) next.concurrency = _int(patch.concurrency, 1, 10, "Accounts running in parallel");
     if (patch.accountDelaySec !== undefined)
         next.accountDelaySec = _int(patch.accountDelaySec, 0, 300, "Pause between two accounts (seconds)");
+    if (patch.disabledTaskTypes !== undefined) {
+        if (!Array.isArray(patch.disabledTaskTypes)) throw _bad("Disabled quest types must be a list.");
+        const unknown = patch.disabledTaskTypes.find((t) => !KNOWN_TASK_TYPES.has(t));
+        if (unknown) throw _bad(`Unknown quest type: ${unknown}.`);
+        next.disabledTaskTypes = [...new Set(patch.disabledTaskTypes)];
+    }
 
     await db.set(KEY, next);
     cache = next;
@@ -115,4 +136,4 @@ async function setPaused(paused) {
     return next;
 }
 
-module.exports = { get, peek, update, setPaused, DEFAULTS };
+module.exports = { get, peek, update, setPaused, DEFAULTS, TASK_TYPES };
